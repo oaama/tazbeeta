@@ -464,6 +464,22 @@ const _ar2 = <String, String>{
   'Good Evening, ': 'مساء الخير، '
 };
 
+const _monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const _monthsAr = [
+  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+];
+
+/// Friendly date for anything the API sends as an ISO string: 27 Nov 2026.
+String fmtDate(Object? iso) {
+  final s = '${iso ?? ''}'.trim();
+  if (s.isEmpty) return '';
+  final d = DateTime.tryParse(s)?.toLocal();
+  if (d == null) return s.split('T').first;
+  final m = Lang.ar ? _monthsAr[d.month - 1] : _monthsEn[d.month - 1];
+  return '${d.day} $m ${d.year}';
+}
+
 String tr(String s) {
   if (!Lang.ar) return s;
   final d = _ar[s];

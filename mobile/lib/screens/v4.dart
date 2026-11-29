@@ -1071,7 +1071,7 @@ class InvoiceScreen extends StatelessWidget {
                 infoRow('Warranty', 'الضمان', L('30 days from completion', '30 يوم من تاريخ إنهاء الشغل')),
                 if (request['warrantyUntil'] != null)
                   infoRow('Warranty valid until', 'الضمان ساري لحد',
-                      '${request['warrantyUntil']}'.split('T').first),
+                      fmtDate(request['warrantyUntil'])),
                 const SizedBox(height: 6),
                 Align(
                     alignment: AlignmentDirectional.centerEnd,
@@ -1230,6 +1230,11 @@ class _HistoryState extends State<HistoryScreen> {
                                         Text('#${r['id']}'.toUpperCase(),
                                             style: const TextStyle(
                                                 color: kMuted, fontSize: 12)),
+                                        if ('${r['technicianName'] ?? ''}'.isNotEmpty)
+                                          Text(
+                                              '${L('Technician', 'الفني')}: ${r['technicianName']}',
+                                              style: const TextStyle(
+                                                  color: kMuted, fontSize: 12)),
                                         if (r['quote'] != null)
                                           Text(money(r['quote'] as Map),
                                               style: const TextStyle(
@@ -1389,7 +1394,7 @@ class _ComplaintState extends State<ComplaintScreen> {
                                 Row(children: [
                                   _statusChip('${c['status']}'),
                                   const Spacer(),
-                                  Text('${c['createdAt'] ?? ''}'.split('T').first,
+                                  Text(fmtDate(c['createdAt']),
                                       style: const TextStyle(fontSize: 12, color: kMuted))
                                 ]),
                                 const SizedBox(height: 8),

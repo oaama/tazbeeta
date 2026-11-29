@@ -325,7 +325,7 @@ class _RequestDetailState extends State<RequestDetailsScreen> {
               style:
                   const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
-          Text('#${r['id']}',
+          Text('#${r['id']}'.toUpperCase(),
               style: const TextStyle(color: kMuted, fontSize: 12)),
           const SizedBox(height: 10),
           Chip(label: Text(statusLabel(r['status']))),
@@ -358,7 +358,7 @@ class _RequestDetailState extends State<RequestDetailsScreen> {
                 style: const TextStyle(fontSize: 12, color: kMuted)),
           if (r['createdAt'] != null)
             Text(
-                '${tr('Submitted')}: ${r['createdAt'].toString().split('T').first}',
+                '${tr('Submitted')}: ${fmtDate(r['createdAt'])}',
                 style: const TextStyle(fontSize: 12, color: kMuted)),
           const Divider(height: 30),
           const Text('Request progress',
