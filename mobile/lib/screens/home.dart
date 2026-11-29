@@ -225,7 +225,7 @@ class _ExploreState extends State<ExploreTab> {
                                     builder: (_) =>
                                         SearchScreen(services: list)))),
                         SizedBox(
-                          height: 190,
+                          height: 200,
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -265,10 +265,14 @@ class _ExploreState extends State<ExploreTab> {
                                                 ]),
                                           ),
                                           const SizedBox(height: 8),
-                                          Text(svcName(s),
-                                              style: const TextStyle(
-                                                  fontFamily: 'Poppins',
-                                                  fontSize: 14)),
+                                          Expanded(
+                                            child: Text(svcName(s),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontFamily: 'Poppins',
+                                                    fontSize: 14)),
+                                          ),
                                         ])),
                               );
                             },
@@ -282,7 +286,7 @@ class _ExploreState extends State<ExploreTab> {
                                     builder: (_) =>
                                         SearchScreen(services: list)))),
                         SizedBox(
-                          height: 110,
+                          height: 124,
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -346,8 +350,10 @@ class _Category extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
         onTap: onTap,
         child: SizedBox(
-            width: 92,
-            child: Column(children: [
+            width: 104,
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
               ClipOval(
                   child: SizedBox(
                       width: 56,
@@ -365,6 +371,7 @@ class _Category extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 3,
                   softWrap: true,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       fontFamily: 'Poppins', fontSize: 11, height: 1.2)),
             ])),
@@ -1055,19 +1062,22 @@ class _ProjectsState extends State<ProjectsTab> {
             child: RefreshIndicator(
           onRefresh: load,
           child: items == null
-              ? Center(
-                  child: err != null
-                      ? Text(err!, style: const TextStyle(color: kMuted))
-                      : const CircularProgressIndicator(color: kTeal))
+              ? (err != null
+                  ? ErrorView(message: err, onRetry: load)
+                  : const Center(child: CircularProgressIndicator(color: kTeal)))
               : visible!.isEmpty
                   ? ListView(children: [
-                      const SizedBox(height: 140),
-                      Center(
-                          child: Text(
-                              provider
-                                  ? 'No requests in this view'
-                                  : 'No requests in this view',
-                              style: const TextStyle(color: kMuted)))
+                      const SizedBox(height: 90),
+                      EmptyView(
+                          filter == 'all' ? 'No requests yet' : 'Nothing here yet',
+                          filter == 'all' ? 'مفيش طلبات لسه' : 'مفيش حاجة هنا',
+                          filter == 'all'
+                              ? 'Book a service from Explore and your request shows up here.'
+                              : 'Try another filter above.',
+                          filter == 'all'
+                              ? 'اطلب خدمة من استكشف والطلب هيظهر هنا.'
+                              : 'جرّب فلتر تاني من فوق.',
+                          icon: Icons.assignment_outlined)
                     ])
                   : ListView.separated(
                       padding: const EdgeInsets.all(16),
@@ -1324,11 +1334,7 @@ class _MessagesState extends State<MessagesTab> {
                 preferredSize: Size.fromHeight(1),
                 child: Divider(height: 1, color: kBorder))),
         body: error != null
-            ? Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(error!),
-                TextButton(onPressed: load, child: const Text('Retry'))
-              ]))
+            ? ErrorView(message: error, onRetry: load)
             : items == null
                 ? const Center(child: CircularProgressIndicator(color: kTeal))
                 : items!.isEmpty
