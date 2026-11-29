@@ -224,7 +224,7 @@ var require_lib = __commonJS({
     async function clearFailures(email) {
       await DB.prepare("DELETE FROM docs WHERE c = ? AND id = ?").bind("throttle", email).run();
     }
-    var publicUser = (u) => u && { id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email, role: u.role, createdAt: u.createdAt, blocked: !!u.blocked, available: !!u.available, skills: u.skills || [], location: u.location || null, addresses: u.addresses || [], phone: u.phone || "", bio: u.bio || "", area: u.area || "", positionIds: u.positionIds || [], areaIds: u.areaIds || [] };
+    var publicUser = (u) => u && { code: String(u.id).slice(0, 8).toUpperCase(), id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email, role: u.role, createdAt: u.createdAt, blocked: !!u.blocked, available: !!u.available, skills: u.skills || [], location: u.location || null, addresses: u.addresses || [], phone: u.phone || "", bio: u.bio || "", area: u.area || "", positionIds: u.positionIds || [], areaIds: u.areaIds || [] };
     async function dumpAll() {
       await init();
       const rows = (await DB.prepare("SELECT c, id, doc FROM docs").all()).results;
@@ -302,6 +302,39 @@ var require_handler = __commonJS({
       for (const a of (await L2.all("users")).filter((x) => x.role === "admin")) await notify(a.id, text, requestId);
     }
     var maskNums = (t) => String(t).replace(/\+?\d[\d\s().-]{6,}\d/g, "[number hidden]");
+    var HIDE = "[hidden by Tazbeeta]";
+    var AR_DIG = (t) => String(t).replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 1632)).replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 1776));
+    var NUMW = "zero|oh|one|two|three|four|five|six|seven|eight|nine|\u0635\u0641\u0631|\u0648\u0627\u062d\u062f|\u0627\u062a\u0646\u064a\u0646|\u0627\u062b\u0646\u064a\u0646|\u062a\u0644\u0627\u062a\u0629|\u062b\u0644\u0627\u062b\u0629|\u0627\u0631\u0628\u0639\u0629|\u0623\u0631\u0628\u0639\u0629|\u062e\u0645\u0633\u0629|\u0633\u062a\u0629|\u0633\u0628\u0639\u0629|\u062a\u0645\u0627\u0646\u064a\u0629|\u062b\u0645\u0627\u0646\u064a\u0629|\u062a\u0633\u0639\u0629";
+    function strongMask(text) {
+      let t = AR_DIG(String(text == null ? "" : text)), hit = false;
+      const sub = (re) => { t = t.replace(re, (m0, p1) => { hit = true; return (typeof p1 === "string" ? p1 : "") + HIDE; }); };
+      sub(/\b[\w.-]+\s+at\s+[\w-]+\s+dot\s+\w+/gi);
+      sub(/[\w.+-]+\s*(?:@|\(at\)|\[at\])\s*[\w-]+(?:\s*(?:\.|\(dot\)|\[dot\])\s*\w+)+/gi);
+      sub(/(?:https?:\/\/|www\.|wa\.me|t\.me|bit\.ly|instagram\.com|facebook\.com|fb\.com)\S*/gi);
+      sub(/(^|\s)@\w{3,}/g);
+      sub(new RegExp("\\b(?:" + NUMW + ")\\b(?:[\\s,.\\-]+\\b(?:" + NUMW + ")\\b){5,}", "gi"));
+      sub(/\+?\d(?:[\s().\-_*,\/]*\d){7,}/g);
+      sub(/whats\s*app|telegram|viber|\u0648\u0627\u062a\u0633(?:\u0627\u0628|\u0627\u0628\u064a)?|\u062a\u064a\u0644\u064a\u062c\u0631\u0627\u0645|\u0641\u0627\u064a\u0628\u0631|\u0631\u0642\u0645\u064a|\u0631\u0642\u0645 \u0645\u0648\u0628\u0627\u064a\u0644\u064a|\u0643\u0644\u0645\u0646\u064a \u0639\u0644\u0649|call me|text me|\u0627\u062a\u0635\u0644 \u0628\u064a/gi);
+      return { text: t, hit };
+    }
+    var first = (n) => String(n || "").trim().split(/\s+/)[0] || "";
+    function viewFor(role, r) {
+      if (!r || typeof r !== "object") return r;
+      const o = { ...r };
+      if (role === "technician") {
+        delete o.contactEmail; delete o.contactPhone; delete o.customerPhone; delete o.preferredTechnicianId; delete o.contactAttempts; delete o.rebookOf;
+        if (o.contactName) o.contactName = first(o.contactName);
+        if (o.customerName) o.customerName = first(o.customerName);
+        for (const k of ["description", "address", "placeText", "customTitle"]) if (typeof o[k] === "string") o[k] = strongMask(o[k]).text;
+      } else if (role === "customer") {
+        delete o.contactAttempts;
+        if (o.technicianName) o.technicianName = first(o.technicianName);
+        if (o.technician && o.technician.name) o.technician = { ...o.technician, name: first(o.technician.name) };
+      }
+      return o;
+    }
+    var CHAT_DAYS = 3;
+    var chatClosed = (r) => { if (!["completed", "cancelled"].includes(r.status)) return false; const t = Date.parse(r.completedAt || r.cancelledAt || r.createdAt); return Number.isFinite(t) && Date.now() - t > CHAT_DAYS * 864e5; };
     var routes = [];
     var route = (m, path, fn) => routes.push({ m, re: new RegExp("^" + path.replace(/:(\w+)/g, "(?<$1>[^/]+)") + "$"), fn });
     route("GET", "/api/health", async () => ({ ok: true }));
@@ -346,6 +379,9 @@ var require_handler = __commonJS({
       if (!fn || fn.length > 60 || ln.length > 60) throw bad("Enter your name");
       const ph = String(body.phone || "").trim();
       if (ph && !/^[+0-9 ()-]{7,30}$/.test(ph)) throw bad("Enter a valid phone number");
+      const refCode = String(body.referralCode || "").trim().toLowerCase().replace(/^tzb-?/, "");
+      const referrer = /^[0-9a-f]{6,18}$/.test(refCode) ? (await L2.all("users")).filter((x) => x.role === "customer" && x.id.startsWith(refCode)) : [];
+      const referredBy = referrer.length === 1 ? referrer[0].id : null;
       const verify = body.verify === true || vEnv().REQUIRE_VERIFY === "1";
       const existing = (await L2.all("users")).find((u2) => u2.email === email);
       if (existing && !(verify && existing.verified === false && existing.role === "customer")) throw new HttpError(409, "This email already has an account");
@@ -353,12 +389,12 @@ var require_handler = __commonJS({
         if (await L2.throttled("vs:" + email)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes");
         await L2.recordFailure("vs:" + email);
         const base = existing || { id: L2.id(), role: "customer", createdAt: (/* @__PURE__ */ new Date()).toISOString(), addresses: [] };
-        const u2 = await L2.put("users", { ...base, firstName: fn, lastName: ln, email, phone: ph, verified: false });
+        const u2 = await L2.put("users", { ...base, firstName: fn, lastName: ln, email, phone: ph, verified: false, ...referredBy && !base.referredBy ? { referredBy } : {} });
         await L2.setPassword(u2.id, body.password);
         await issueCode(u2);
         return { needsVerification: true, email };
       }
-      const u = await L2.put("users", { id: L2.id(), firstName: fn, lastName: ln, email, phone: ph, role: "customer", createdAt: (/* @__PURE__ */ new Date()).toISOString(), addresses: [] });
+      const u = await L2.put("users", { id: L2.id(), firstName: fn, lastName: ln, email, phone: ph, role: "customer", createdAt: (/* @__PURE__ */ new Date()).toISOString(), addresses: [], ...referredBy ? { referredBy } : {} });
       await L2.setPassword(u.id, body.password);
       return { token: await L2.signToken(u), user: L2.publicUser(u) };
     });
@@ -446,7 +482,7 @@ var require_handler = __commonJS({
       await L2.setPassword(u.id, body.newPassword);
       return { ok: true };
     });
-    route("GET", "/api/me", async ({ req }) => ({ user: L2.publicUser(await auth(req)) }));
+    route("GET", "/api/me", async ({ req }) => { const me = await auth(req); return { user: { ...L2.publicUser(me), favTechIds: me.favTechIds || [], referralCode: me.role === "customer" ? "TZB-" + String(me.id).slice(0, 8).toUpperCase() : null } }; });
     route("PUT", "/api/me", async ({ req, body }) => {
       const u = await auth(req);
       for (const k of ["firstName", "lastName"]) if (k in body) {
@@ -513,7 +549,7 @@ var require_handler = __commonJS({
         return x ? { name: x.firstName + " " + x.lastName, rating: rs.length ? +(rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(1) : null, jobs: rs.length } : null;
       };
       const out = list.map((r) => {
-        const o = { ...r, customerName: u.role === "customer" ? void 0 : nm(r.customerId), technicianName: nm(r.technicianId), technician: u.role === "technician" ? void 0 : tinfo(r.technicianId), warrantyDays: 30, warrantyUntil: r.completedAt ? new Date(Date.parse(r.completedAt) + 30 * 864e5).toISOString() : null };
+        const o = { ...r, customerName: u.role === "customer" ? void 0 : nm(r.customerId), technicianName: nm(r.technicianId), technician: u.role === "technician" ? void 0 : tinfo(r.technicianId), payable: r.quote ? total(r) : null, warrantyDays: 30, warrantyUntil: r.completedAt ? new Date(Date.parse(r.completedAt) + 30 * 864e5).toISOString() : null };
         if (u.role === "technician") { delete o.contactPhone; delete o.customerPhone; }
         return o;
       });
@@ -569,6 +605,7 @@ var require_handler = __commonJS({
       } else if (u.role !== "admin" || done || !(st === "cancelled" || st === "completed" && ["assigned", "in_progress"].includes(r.status))) throw new HttpError(403, "Not allowed");
       r.status = st;
       if (st === "completed") r.completedAt = NOW();
+      if (st === "cancelled") r.cancelledAt = NOW();
       await L2.put("requests", r);
       const lbl = { in_progress: "Work started", completed: "Work completed", cancelled: "Request cancelled" }[st];
       if (lbl) {
@@ -604,7 +641,8 @@ var require_handler = __commonJS({
         const role = m.senderRole || (x ? x.role : "system");
         return { ...m, senderRole: role, senderName: m.senderName || (role === "admin" ? "Tazbeeta team" : x ? x.firstName : "Tazbeeta") };
       });
-      return { messages: msgs, adminCanReply: u.role !== "admin" || !r.technicianId || !!content.adminChatReply };
+      const view = msgs.map((m) => u.role === "customer" && m.senderRole === "technician" ? { ...m, senderName: first(m.senderName), senderLabel: "Tazbeeta technician" } : m);
+      return { messages: view, adminCanReply: u.role !== "admin" || !r.technicianId || !!content.adminChatReply, chatOpen: !chatClosed(r), chatDays: CHAT_DAYS };
     });
     route("POST", "/api/requests/:id/messages", async ({ req, body, params }) => {
       const u = await auth(req);
@@ -612,9 +650,18 @@ var require_handler = __commonJS({
       if (!r || !await canChat(u, r)) throw new HttpError(404, "Not found");
       if (!body.text || !String(body.text).trim()) throw bad("Empty message");
       if (u.role === "admin" && r.technicianId && !(await appContent()).adminChatReply) throw new HttpError(403, "Chat is view-only for the company once a technician is assigned");
-      let text = String(body.text).slice(0, 2e3);
-      if (u.role !== "admin" && r.technicianId) text = maskNums(text);
-      const m = await L2.put("messages", { id: L2.id(), requestId: r.id, senderId: u.id, senderRole: u.role, senderName: u.role === "admin" ? "Tazbeeta team" : u.firstName, text, createdAt: NOW() });
+      if (u.role !== "admin" && chatClosed(r)) throw new HttpError(403, "This chat closed " + CHAT_DAYS + " days after the job ended. Contact the Tazbeeta team.");
+      let text = String(body.text).slice(0, 2e3), masked = false;
+      if (u.role !== "admin" && r.technicianId) { const mk = strongMask(text); text = mk.text; masked = mk.hit; }
+      const m = await L2.put("messages", { id: L2.id(), requestId: r.id, senderId: u.id, senderRole: u.role, senderName: u.role === "admin" ? "Tazbeeta team" : u.firstName, text, createdAt: NOW(), ...masked ? { masked: true } : {} });
+      if (masked) {
+        const ca = r.contactAttempts || { count: 0, byCustomer: 0, byTechnician: 0 };
+        ca.count++; ca[u.role === "technician" ? "byTechnician" : "byCustomer"]++; ca.lastAt = NOW();
+        const firstTime = ca.count === 1;
+        r.contactAttempts = ca;
+        await L2.put("requests", r);
+        if (firstTime) await notifyAdmins("Contact details were hidden in a chat (" + u.role + ")", r.id);
+      }
       for (const to of [r.customerId, r.technicianId].filter((x) => x && x !== u.id)) await notify(to, "New message: " + text.slice(0, 60), r.id);
       return { message: m };
     });
@@ -766,7 +813,7 @@ ${SIGN_AR}`;
         const rs = all.filter((q) => q.technicianId === id && q.rating && q.rating.tech).map((q) => +q.rating.tech);
         return x ? { name: nm(id), rating: rs.length ? +(rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(1) : null, jobs: rs.length } : null;
       };
-      return { requests: all.map((r) => ({ ...r, customerName: nm(r.customerId), technicianName: nm(r.technicianId), technician: tinfo(r.technicianId) })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+      return { requests: all.map((r) => ({ ...r, customerName: nm(r.customerId), technicianName: nm(r.technicianId), technician: tinfo(r.technicianId), preferredName: nm(r.preferredTechnicianId) })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
     });
     route("POST", "/api/admin/technicians", async ({ req, body }) => {
       await needAdmin(req);
@@ -1018,14 +1065,15 @@ ${SIGN_AR}`;
         const fresh = ageMin !== null && ageMin < MAX_LOCATION_AGE_MIN_V;
         const sameArea = !!reqMarkaz && (t.areaIds || []).some((id) => markazOf(id) === reqMarkaz);
         const sameVillage = !!areaId && (t.areaIds || []).includes(areaId);
-        const item = { ...L2.publicUser(t), sameArea, sameVillage, positions: (t.positionIds || []).map((id) => poss.get(id)).filter(Boolean).map((p) => ({ id: p.id, name: p.name, nameAr: p.nameAr })), areas: (t.areaIds || []).map((id) => areas.find((a) => a.id === id)).filter(Boolean).map((a) => ({ id: a.id, name: a.name, nameAr: a.nameAr })), distanceKm: fresh && r.location ? Math.round(km(r.location, t.location) * 10) / 10 : null, locationAgeMin: ageMin === null ? null : Math.round(ageMin), locationFresh: fresh };
+        const item = { ...L2.publicUser(t), sameArea, sameVillage, positions: (t.positionIds || []).map((id) => poss.get(id)).filter(Boolean).map((p) => ({ id: p.id, name: p.name, nameAr: p.nameAr })), areas: (t.areaIds || []).map((id) => areas.find((a) => a.id === id)).filter(Boolean).map((a) => ({ id: a.id, name: a.name, nameAr: a.nameAr })), preferred: t.id === r.preferredTechnicianId, distanceKm: fresh && r.location ? Math.round(km(r.location, t.location) * 10) / 10 : null, locationAgeMin: ageMin === null ? null : Math.round(ageMin), locationFresh: fresh };
         if (why.length) excluded.push({ ...item, reasons: why });
         else if (sameArea || fresh && r.location) nearest.push(item);
         else manual.push({ ...item, reasons: [ageMin === null ? "no_location" : "stale_location"] });
       }
-      nearest.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || b.sameVillage - a.sameVillage || b.sameArea - a.sameArea);
+      nearest.sort((a, b) => b.preferred - a.preferred || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || b.sameVillage - a.sameVillage || b.sameArea - a.sameArea);
       return {
         technicians: nearest,
+        preferredTechnicianId: r.preferredTechnicianId || null,
         manualOnly: manual,
         excluded,
         maxLocationAgeMin: MAX_LOCATION_AGE_MIN_V,
@@ -1064,8 +1112,8 @@ ${SIGN_AR}`;
       r.techAccepted = null;
       r.onTheWay = null;
       await L2.put("requests", r);
-      await L2.put("messages", { id: L2.id(), requestId: r.id, senderId: "system", senderRole: "system", senderName: "Tazbeeta", system: true, text: "Technician " + t.firstName + " " + t.lastName + " is assigned to this request.", createdAt: NOW() });
-      await notify(r.customerId, "A technician was assigned: " + t.firstName + " " + t.lastName, r.id);
+      await L2.put("messages", { id: L2.id(), requestId: r.id, senderId: "system", senderRole: "system", senderName: "Tazbeeta", system: true, text: "Technician " + t.firstName + " is assigned to this request.", createdAt: NOW() });
+      await notify(r.customerId, "A technician was assigned: " + t.firstName, r.id);
       await notify(t.id, "New job assigned to you", r.id);
       return { request: r };
     });
@@ -1126,7 +1174,7 @@ ${SIGN_AR}`;
       return { activity: (await L2.all("activity")).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200) };
     });
     var PAY_OPEN = ["approved", "assigned", "in_progress", "completed"];
-    var total = (r) => r.quote && Number(r.quote.amount) || 0;
+    var total = (r) => r.quote ? Math.max(0, (Number(r.quote.amount) || 0) - (r.discount && Number(r.discount.amount) || 0)) : 0;
     route("PUT", "/api/admin/payment-settings", async ({ req, body }) => {
       await needAdmin(req);
       const num = typeof body.payNumber === "string" ? body.payNumber.trim() : "", name = typeof body.payName === "string" ? body.payName.trim() : "";
@@ -1246,12 +1294,16 @@ ${SIGN_AR}`;
     });
     route("GET", "/api/notifications", async ({ req }) => {
       const u = await auth(req);
-      const list = (await L2.all("notifs")).filter((n) => n.userId === u.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const seen = u.bcSeen || "";
+      const bcs = (await L2.all("broadcasts")).filter((b) => b.createdAt >= (u.createdAt || "") && (b.audience === "all" || b.audience === u.role) && u.role !== "admin").map((b) => ({ id: "bc-" + b.id, userId: u.id, text: b.text, textAr: null, requestId: null, read: b.createdAt <= seen, createdAt: b.createdAt, broadcast: true }));
+      const list = [...(await L2.all("notifs")).filter((n) => n.userId === u.id), ...bcs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return { notifications: list.slice(0, 60), unread: list.filter((n) => !n.read).length };
     });
     route("POST", "/api/notifications/read", async ({ req }) => {
       const u = await auth(req);
       for (const n of (await L2.all("notifs")).filter((x) => x.userId === u.id && !x.read)) await L2.put("notifs", { ...n, read: true });
+      u.bcSeen = NOW();
+      await L2.put("users", u);
       return { ok: true };
     });
     route("POST", "/api/requests/:id/v4", async ({ req, body, params }) => {
@@ -1275,6 +1327,7 @@ ${SIGN_AR}`;
         r.cancelReason = txt("reason");
         r.cancelledAfterAssignment = st === "assigned";
         r.status = "cancelled";
+        r.cancelledAt = NOW();
         await notifyAdmins("Customer cancelled a request: " + txt("reason", 80), r.id);
         if (r.technicianId) await notify(r.technicianId, "A job was cancelled by the customer", r.id);
       } else if (cust && a === "pay") {
@@ -1399,6 +1452,229 @@ ${SIGN_AR}`;
       if (reply && (reply !== c.reply || body.status !== c.status)) await notify(c.userId, reply !== c.reply ? "The team replied to your message" : "Your message status changed: " + body.status, c.requestId || null);
       return { complaint: saved };
     });
+    // ---------------------------------------------------------------- v5: direct jobs, favorites, rebook, reschedule, promos, referral, broadcast
+    const ucode = (u) => String(u.id).slice(0, 8).toUpperCase();
+    async function findCustomer(q) {
+      q = String(q || "").trim();
+      if (!q) return null;
+      const cs = (await L2.all("users")).filter((x) => x.role === "customer");
+      const low = q.toLowerCase().replace(/^tzb-?/, ""), digits = q.replace(/\D/g, "");
+      let hit = cs.find((x) => x.id === q) || cs.find((x) => x.email === q.toLowerCase());
+      if (!hit && digits.length >= 7) hit = cs.find((x) => (x.phone || "").replace(/\D/g, "").endsWith(digits.slice(-9)));
+      if (!hit && /^[0-9a-f]{6,18}$/.test(low)) {
+        const m = cs.filter((x) => x.id.startsWith(low));
+        if (m.length === 1) hit = m[0];
+        else if (m.length > 1) throw bad("More than one customer matches that ID. Type more characters.");
+      }
+      return hit || null;
+    }
+    const custCard = (u) => ({ id: u.id, code: ucode(u), name: (u.firstName + " " + u.lastName).trim(), email: u.email, phone: u.phone || "", addresses: u.addresses || [], blocked: !!u.blocked });
+    route("GET", "/api/admin/customer-lookup", async ({ req, query }) => {
+      await needAdmin(req);
+      const c = await findCustomer(query.q);
+      if (!c) throw new HttpError(404, "No customer with that ID, email or phone");
+      return { customer: custCard(c) };
+    });
+    route("POST", "/api/admin/jobs", async ({ req, body }) => {
+      await needAdmin(req);
+      const c = await findCustomer(body.customer);
+      if (!c) throw bad("No customer with that ID, email or phone");
+      if (c.blocked) throw bad("This customer is blocked");
+      const t = await L2.get("users", String(body.technicianId || ""));
+      if (!t || t.role !== "technician" || t.blocked) throw bad("Choose a technician");
+      const s = await L2.get("services", String(body.serviceId || ""));
+      if (!s || !s.active) throw bad("Choose an active service");
+      const desc = String(body.description || "").trim();
+      if (desc.length < 5 || desc.length > 2e3) throw bad("Describe the job (5 to 2000 characters)");
+      const addr = String(body.address || "").trim();
+      if (addr.length < 4 || addr.length > 200) throw bad("Address is required");
+      let amount = null;
+      if (body.amount !== void 0 && body.amount !== null && body.amount !== "") {
+        amount = Number(body.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw bad("Enter a valid price or leave it empty");
+      }
+      const warnings = [];
+      if (!t.available) warnings.push("technician_unavailable");
+      if (!(t.skills || []).includes(s.id)) warnings.push("technician_service");
+      const all = await L2.all("requests");
+      if (all.some((x) => x.technicianId === t.id && ["assigned", "in_progress"].includes(x.status))) warnings.push("technician_busy");
+      const now = NOW();
+      const r = { id: L2.id(), customerId: c.id, custom: false, customTitle: null, contactPhone: c.phone || "", contactName: (c.firstName + " " + c.lastName).trim(), contactEmail: c.email, areaId: await reqArea(body.areaId), placeText: "", serviceId: s.id, serviceName: s.name, description: desc, address: addr, visit: cleanVisit(body.visit), location: null, status: "assigned", technicianId: t.id, techAccepted: null, onTheWay: null, createdAt: now, createdByAdmin: true, assignedAt: now };
+      if (amount !== null) {
+        r.quote = { amount, currency: "EGP", scope: desc.slice(0, 200), version: 1, issuedAt: now };
+        r.quoteAccepted = { version: 1, customerId: c.id, acceptedAt: now, by: "admin" };
+      }
+      await L2.put("requests", r);
+      await L2.put("messages", { id: L2.id(), requestId: r.id, senderId: "system", senderRole: "system", senderName: "Tazbeeta", system: true, text: "Technician " + t.firstName + " is assigned to this request.", createdAt: NOW() });
+      await notify(c.id, "A technician was assigned: " + t.firstName, r.id);
+      await notify(t.id, "New job assigned to you", r.id);
+      return { request: r, customer: custCard(c), technician: { id: t.id, name: (t.firstName + " " + t.lastName).trim() }, warnings };
+    });
+    // favorites
+    route("GET", "/api/favorites", async ({ req }) => {
+      const u = await auth(req);
+      const users = await L2.all("users"), all = await L2.all("requests");
+      const out = (u.favTechIds || []).map((id) => {
+        const x = users.find((y) => y.id === id && y.role === "technician" && !y.blocked);
+        if (!x) return null;
+        const rs = all.filter((q) => q.technicianId === id && q.rating && q.rating.tech).map((q) => +q.rating.tech);
+        return { id, name: (x.firstName + " " + x.lastName).trim(), rating: rs.length ? +(rs.reduce((a, b) => a + b, 0) / rs.length).toFixed(1) : null, jobs: rs.length };
+      }).filter(Boolean);
+      return { favorites: out };
+    });
+    route("POST", "/api/favorites/:id", async ({ req, body, params }) => {
+      const u = await auth(req);
+      if (u.role !== "customer") throw new HttpError(403, "Only customers have favorites");
+      const t = await L2.get("users", params.id);
+      if (!t || t.role !== "technician") throw new HttpError(404, "Not found");
+      const worked = (await L2.all("requests")).some((q) => q.customerId === u.id && q.technicianId === t.id);
+      const list = (u.favTechIds || []).filter((x) => x !== t.id);
+      const on = body.on !== false;
+      if (on && !worked) throw bad("You can save a technician after they work on one of your requests");
+      if (on) list.unshift(t.id);
+      u.favTechIds = list.slice(0, 20);
+      await L2.put("users", u);
+      return { favTechIds: u.favTechIds };
+    });
+    // book again
+    route("POST", "/api/requests/:id/rebook", async ({ req, body, params }) => {
+      const u = await auth(req);
+      const o = await L2.get("requests", params.id);
+      if (!o || u.role !== "customer" || o.customerId !== u.id) throw new HttpError(404, "Not found");
+      if (!["completed", "cancelled"].includes(o.status)) throw bad("You can book again after a request is finished");
+      let pref = null;
+      if (body.technicianId) {
+        const t = await L2.get("users", String(body.technicianId));
+        if (!t || t.role !== "technician" || t.blocked) throw bad("Unknown technician");
+        pref = t.id;
+      } else if (body.sameTechnician === true && o.technicianId) pref = o.technicianId;
+      const svc = o.custom ? null : await L2.get("services", o.serviceId);
+      if (!o.custom && (!svc || !svc.active)) throw bad("This service is not available now");
+      const r = await L2.put("requests", { id: L2.id(), customerId: u.id, custom: !!o.custom, customTitle: o.customTitle || null, contactPhone: o.contactPhone || u.phone || "", contactName: (u.firstName + " " + u.lastName).trim(), contactEmail: u.email, areaId: o.areaId || null, placeText: o.placeText || "", serviceId: o.serviceId, serviceName: o.serviceName, description: String(body.description || o.description).slice(0, 2e3), address: o.address, visit: cleanVisit(body.visit), location: o.location || null, status: "pending", technicianId: null, createdAt: NOW(), rebookOf: o.id, preferredTechnicianId: pref });
+      await notifyAdmins("New request (book again)" + (pref ? ": customer prefers a technician" : ""), r.id);
+      return { request: r };
+    });
+    // reschedule request
+    route("POST", "/api/requests/:id/reschedule", async ({ req, body, params }) => {
+      const u = await auth(req);
+      const r = await L2.get("requests", params.id);
+      if (!r || u.role !== "customer" || r.customerId !== u.id) throw new HttpError(404, "Not found");
+      if (["completed", "cancelled", "in_progress"].includes(r.status)) throw bad("This request can no longer be moved");
+      const v = cleanVisit(body.visit);
+      if (!v) throw bad("Pick a new date");
+      if (v.date < NOW().slice(0, 10)) throw bad("Pick a date from today on");
+      if (r.reschedule && r.reschedule.status === "pending") throw bad("You already asked to move this visit. Wait for the team to answer.");
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 200) : "";
+      r.reschedule = { status: "pending", visit: v, from: r.visit || null, reason, at: NOW() };
+      await L2.put("requests", r);
+      await notifyAdmins("Customer asked to move a visit to " + v.date + (v.time ? " " + v.time : ""), r.id);
+      return { request: r };
+    });
+    route("POST", "/api/admin/requests/:id/reschedule", async ({ req, body, params }) => {
+      await needAdmin(req);
+      const r = await L2.get("requests", params.id);
+      if (!r || !r.reschedule || r.reschedule.status !== "pending") throw bad("No pending reschedule request");
+      const ok = body.decision === "approve";
+      if (!ok && body.decision !== "decline") throw bad("Choose approve or decline");
+      const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
+      r.reschedule = { ...r.reschedule, status: ok ? "approved" : "declined", note, decidedAt: NOW() };
+      if (ok) r.visit = r.reschedule.visit;
+      await L2.put("requests", r);
+      const when = r.reschedule.visit.date + (r.reschedule.visit.time ? " " + r.reschedule.visit.time : "");
+      await notify(r.customerId, ok ? "Your visit was moved to " + when : "The team could not move your visit" + (note ? ": " + note : ""), r.id);
+      if (ok && r.technicianId) await notify(r.technicianId, "A visit was moved to " + when, r.id);
+      return { request: r };
+    });
+    // promo and referral codes
+    const promoCode = (c) => String(c || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 24);
+    route("GET", "/api/admin/promos", async ({ req }) => {
+      await needAdmin(req);
+      return { promos: (await L2.all("promos")).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+    });
+    route("POST", "/api/admin/promos", async ({ req, body }) => {
+      await needAdmin(req);
+      const code = promoCode(body.code);
+      if (code.length < 3) throw bad("Code must be 3 to 24 letters or numbers");
+      if ((await L2.all("promos")).some((p) => p.code === code)) throw new HttpError(409, "This code already exists");
+      if (!["percent", "fixed"].includes(body.type)) throw bad("Choose percent or fixed amount");
+      const value = Number(body.value);
+      if (!Number.isFinite(value) || value <= 0 || (body.type === "percent" && value > 100) || value > 1e6) throw bad("Enter a valid discount");
+      const maxUses = Math.max(0, Math.floor(Number(body.maxUses) || 0)), maxDiscount = Math.max(0, Number(body.maxDiscount) || 0);
+      let expiresAt = null;
+      if (body.expiresAt) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.expiresAt))) throw bad("Expiry must be a date"); expiresAt = String(body.expiresAt); }
+      const p = await L2.put("promos", { id: L2.id(), code, kind: "promo", type: body.type, value, maxDiscount, maxUses, used: 0, expiresAt, active: true, note: String(body.note || "").slice(0, 120), createdAt: NOW() });
+      return { promo: p };
+    });
+    route("PUT", "/api/admin/promos/:id", async ({ req, body, params }) => {
+      await needAdmin(req);
+      const p = await L2.get("promos", params.id);
+      if (!p) throw new HttpError(404, "Not found");
+      if (typeof body.active !== "boolean") throw bad("Invalid");
+      p.active = body.active;
+      await L2.put("promos", p);
+      return { promo: p };
+    });
+    const REF_PCT = 10, REF_MAX = 100;
+    async function syncReferrals(u) {
+      const users = await L2.all("users"), reqs = await L2.all("requests");
+      const have = await L2.all("promos");
+      const mk = async (ownerId, kind, note, tag) => {
+        if (have.some((p) => p.tag === tag)) return;
+        const p = await L2.put("promos", { id: L2.id(), code: "R" + L2.id().slice(0, 7).toUpperCase(), kind, type: "percent", value: REF_PCT, maxDiscount: REF_MAX, maxUses: 1, used: 0, expiresAt: null, active: true, ownerId, tag, note, createdAt: NOW() });
+        have.push(p);
+        await notify(ownerId, kind === "referral" ? "A friend you invited finished a job. You got a discount code" : "Welcome gift: a discount code is waiting for you", null);
+      };
+      if (u.referredBy && users.some((x) => x.id === u.referredBy)) await mk(u.id, "welcome", "Welcome gift", "welcome:" + u.id);
+      for (const f of users.filter((x) => x.referredBy === u.id)) if (reqs.some((q) => q.customerId === f.id && q.status === "completed")) await mk(u.id, "referral", "Friend finished a job", "ref:" + f.id);
+    }
+    route("GET", "/api/promos/mine", async ({ req }) => {
+      const u = await auth(req);
+      if (u.role !== "customer") return { promos: [], referralCode: null };
+      await syncReferrals(u);
+      const ps = (await L2.all("promos")).filter((p) => p.ownerId === u.id && p.active && p.used < p.maxUses).map((p) => ({ code: p.code, kind: p.kind, type: p.type, value: p.value, maxDiscount: p.maxDiscount }));
+      return { promos: ps, referralCode: "TZB-" + ucode(u), invited: (await L2.all("users")).filter((x) => x.referredBy === u.id).length };
+    });
+    route("POST", "/api/requests/:id/promo", async ({ req, body, params }) => {
+      const u = await auth(req);
+      const r = await L2.get("requests", params.id);
+      if (!r || u.role !== "customer" || r.customerId !== u.id) throw new HttpError(404, "Not found");
+      if (!r.quote || !PAY_OPEN.includes(r.status) && r.status !== "quoted") throw bad("You can use a code after you get the quote");
+      if (r.payment && ["pending", "paid"].includes(r.payment.status)) throw bad("Payment already started. A code cannot be added now.");
+      if (r.discount) throw bad("A code is already used on this request");
+      const code = promoCode(body.code);
+      const p = (await L2.all("promos")).find((x) => x.code === code);
+      const nope = () => bad("This code is not valid");
+      if (!p || !p.active) throw nope();
+      if (p.expiresAt && p.expiresAt < NOW().slice(0, 10)) throw bad("This code has expired");
+      if (p.maxUses && p.used >= p.maxUses) throw bad("This code was already used up");
+      if (p.ownerId && p.ownerId !== u.id) throw nope();
+      if ((await L2.all("requests")).some((q) => q.customerId === u.id && q.discount && q.discount.code === p.code && q.status !== "cancelled")) throw bad("You already used this code");
+      const base = Number(r.quote.amount) || 0;
+      let amt = p.type === "percent" ? base * p.value / 100 : p.value;
+      if (p.type === "percent" && p.maxDiscount) amt = Math.min(amt, p.maxDiscount);
+      amt = Math.min(Math.round(amt * 100) / 100, base);
+      if (amt <= 0) throw nope();
+      r.discount = { code: p.code, amount: amt, at: NOW() };
+      p.used = (p.used || 0) + 1;
+      await L2.put("promos", p);
+      await L2.put("requests", r);
+      return { request: r };
+    });
+    // broadcast (delivered into each person's notifications)
+    route("POST", "/api/admin/broadcast", async ({ req, body }) => {
+      await needAdmin(req);
+      const aud = body.audience;
+      if (!["customer", "technician", "all"].includes(aud)) throw bad("Choose who receives it");
+      const text = String(body.text || "").trim();
+      if (text.length < 3 || text.length > 300) throw bad("Message must be 3 to 300 characters");
+      const users = (await L2.all("users")).filter((x) => x.role !== "admin" && !x.blocked && (aud === "all" || x.role === aud));
+      const b = await L2.put("broadcasts", { id: L2.id(), audience: aud, text, count: users.length, createdAt: NOW() });
+      return { broadcast: b };
+    });
+    route("GET", "/api/admin/broadcast", async ({ req }) => {
+      await needAdmin(req);
+      return { broadcasts: (await L2.all("broadcasts")).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 50) };
+    });
     route("GET", "/api/admin/reports", async ({ req }) => {
       await needAdmin(req);
       const rs = await L2.all("requests"), fb = await L2.all("feedback"), cp = await L2.all("complaints");
@@ -1482,6 +1758,17 @@ ${SIGN_AR}`;
             return result2;
           };
           const result = req.method === "GET" ? await execute() : await L2.withWriteLock(execute);
+          if (result && (result.request || result.requests || result.conversations)) {
+            const tk = (req.headers.authorization || "").replace(/^Bearer /, "");
+            const cl = tk ? await L2.verifyToken(tk) : null;
+            const who = cl && cl.sub ? await L2.get("users", cl.sub) : null;
+            if (who && (who.role === "technician" || who.role === "customer")) {
+              const f = (x) => viewFor(who.role, x);
+              if (result.request) result.request = f(result.request);
+              if (result.requests) result.requests = result.requests.map(f);
+              if (result.conversations) result.conversations = result.conversations.map((c) => ({ ...c, request: f(c.request) }));
+            }
+          }
           return send(200, result);
         }
         send(404, { error: "Not found" });
@@ -1823,6 +2110,10 @@ $('#app').innerHTML=hero+qa+mo+\`<div class="dash"><div>\${left}</div><aside>\${
 setLang(lang);
 <\/script></body></html>
 `;
+
+// <v5-dash>
+admin_default = (function (h, x) { const k = h.indexOf('setLang(lang);\n</script>'); return k < 0 ? h : h.slice(0, k) + x + '\n' + h.slice(k); })(admin_default, "/* v5 dashboard additions: New job by customer ID, Promo codes, Broadcast, reschedule requests, customer ID column. Add-only. */\n(function(){\nNAVG.splice(1,0,['Marketing','التسويق',['promos','broadcast']]);\nNAVG[0][2].splice(2,0,'newjob');\nNAVT.newjob=['New job','طلب جديد'];NAVT.promos=['Promo codes','أكواد الخصم'];NAVT.broadcast=['Broadcast','رسالة للكل'];\nNAVI.newjob='<path d=\"M12 5v14M5 12h14\"/>';NAVI.promos='<path d=\"M20 12l-8 8-9-9V4h7zM8 8h.01\"/>';NAVI.broadcast='<path d=\"M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11\"/>';\nconst H=(a,b)=>L(a,b);\nlet NJ={cust:null};\nviews.newjob=async function(){\n  const {users}=await api('GET','/admin/users');const techs=users.filter(u=>u.role=='technician'&&!u.blocked);\n  const {services}=await api('GET','/services');\n  $('#app').innerHTML='<div class=\"card\"><h3>'+H('Create a job for a customer','إنشاء طلب لعميل')+'</h3>'\n  +'<p class=\"muted\">'+H('Type the customer ID from the Customers tab (or email or phone). The job goes straight to the technician you choose and a chat opens with the customer.','اكتب كود العميل من تبويب العملاء (أو الإيميل أو الموبايل). الطلب بيروح للفني اللي تختاره على طول وبتتفتح محادثة مع العميل.')+'</p>'\n  +'<p><input id=\"njc\" placeholder=\"'+H('Customer ID, email or phone','كود العميل أو الإيميل أو الموبايل')+'\" style=\"max-width:340px\"> <button class=\"s\" id=\"njf\">'+H('Find customer','دور على العميل')+'</button></p><div id=\"njcard\"></div>'\n  +'<div style=\"display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:760px\"><label>'+H('Service','الخدمة')+'<br><select id=\"njs\" style=\"width:100%\">'+services.map(s=>'<option value=\"'+esc(s.id)+'\">'+esc(lang=='ar'&&s.nameAr?s.nameAr:s.name)+'</option>').join('')+'</select></label>'\n  +'<label>'+H('Technician','الفني')+'<br><select id=\"njt\" style=\"width:100%\">'+techs.map(t=>'<option value=\"'+esc(t.id)+'\">'+esc((t.firstName+' '+t.lastName).trim())+(t.available?'':' ('+H('unavailable','مش متاح')+')')+'</option>').join('')+'</select></label></div>'\n  +'<p><label>'+H('What needs to be done','المطلوب')+'<br><textarea id=\"njd\" rows=\"3\" style=\"width:100%;max-width:520px\"></textarea></label></p>'\n  +'<p><label>'+H('Address','العنوان')+'<br><input id=\"nja\" style=\"width:100%;max-width:520px\"></label></p>'\n  +'<div style=\"display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:760px\"><label>'+H('Price in EGP (optional)','السعر بالجنيه (اختياري)')+'<br><input id=\"njp\" type=\"number\" min=\"0\" step=\"any\" style=\"width:100%\"></label><label>'+H('Visit date (optional)','موعد الزيارة (اختياري)')+'<br><input id=\"njv\" type=\"date\" style=\"width:100%\"></label></div>'\n  +'<p style=\"margin-top:16px\"><button id=\"njgo\">'+H('Create and assign','إنشاء وتعيين')+'</button></p><div id=\"njres\"></div></div>';\n  if(!techs.length)$('#njres').innerHTML='<p class=\"err\">'+H('Add a technician first (Technicians tab).','ضيف فني الأول (تبويب الفنيين).')+'</p>';\n  $('#njf').onclick=async()=>{const q=$('#njc').value.trim();if(!q)return;try{const {customer:c}=await api('GET','/admin/customer-lookup?q='+encodeURIComponent(q));NJ.cust=c;$('#njcard').innerHTML='<div class=\"card\" style=\"background:#f4f9ff\"><b>'+esc(c.name)+'</b> · <bdi>'+esc(c.code)+'</bdi><br><small>'+esc(c.email)+' <bdi>'+esc(c.phone||'')+'</bdi></small></div>';const ad=(c.addresses||[])[0];if(ad&&!$('#nja').value)$('#nja').value=ad.line||'';}catch(e){NJ.cust=null;$('#njcard').innerHTML='<p class=\"err\">'+esc(em(e.message))+'</p>'}};\n  $('#njc').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('#njf').onclick()}};\n  $('#njgo').onclick=async()=>{const b={customer:NJ.cust?NJ.cust.id:$('#njc').value.trim(),serviceId:$('#njs').value,technicianId:$('#njt').value,description:$('#njd').value,address:$('#nja').value};const p=$('#njp').value;if(p)b.amount=Number(p);const v=$('#njv').value;if(v)b.visit={date:v};\n    try{const r=await api('POST','/admin/jobs',b);const w=r.warnings||[];const wt={technician_unavailable:H('The technician is marked unavailable.','الفني متعلّم إنه مش متاح.'),technician_service:H('This service is not in the technician\\'s skills.','الخدمة دي مش من مهارات الفني.'),technician_busy:H('The technician already has an active job.','الفني عنده شغل شغّال.')};\n    $('#njres').innerHTML='<div class=\"card\" style=\"background:#effaf3\"><b>'+H('Job created and sent to ','تم إنشاء الطلب وإرساله إلى ')+esc(r.technician.name)+'</b><br>'+H('Customer','العميل')+': '+esc(r.customer.name)+(w.length?'<br><small>'+w.map(x=>esc(wt[x]||x)).join(' ')+'</small>':'')+'<br><button class=\"s\" onclick=\"tab=\\'requests\\';show()\">'+H('Open requests','فتح الطلبات')+'</button></div>';toast(H('Saved','تم'),false)}catch(e){toast(e.message)}};\n};\nviews.promos=async function(){\n  const {promos}=await api('GET','/admin/promos');\n  $('#app').innerHTML='<div class=\"card\"><h3>'+H('New promo code','كود خصم جديد')+'</h3><p><input id=\"pc\" placeholder=\"'+H('Code, for example EID20','الكود مثلاً EID20')+'\" style=\"max-width:200px\"> <select id=\"pt\"><option value=\"percent\">'+H('Percent off','نسبة خصم')+'</option><option value=\"fixed\">'+H('Fixed EGP off','مبلغ ثابت')+'</option></select> <input id=\"pv\" type=\"number\" min=\"1\" placeholder=\"'+H('Value','القيمة')+'\" style=\"max-width:110px\"></p>'\n  +'<p><input id=\"pm\" type=\"number\" min=\"0\" placeholder=\"'+H('Max uses (0 = no limit)','أقصى استخدامات (0 = بدون حد)')+'\" style=\"max-width:230px\"> <input id=\"px\" type=\"number\" min=\"0\" placeholder=\"'+H('Max discount EGP (percent only)','أقصى خصم بالجنيه')+'\" style=\"max-width:230px\"> <label>'+H('Expires','ينتهي')+' <input id=\"pe\" type=\"date\"></label></p><p><button id=\"pgo\">'+H('Create code','إنشاء الكود')+'</button></p>'\n  +'<p class=\"muted\">'+H('Customers type the code on their quote screen. A code works once per customer. Referral codes are automatic: every customer has one in the app and both people get a 10% code (up to 100 EGP) after the friend finishes a job.','العميل بيكتب الكود في شاشة عرض السعر. الكود بيشتغل مرة لكل عميل. أكواد الدعوة تلقائية: كل عميل ليه كود في التطبيق والاتنين بيحصلوا على كود خصم 10% (لحد 100 جنيه) بعد ما صاحبه يخلص شغل.')+'</p></div>'\n  +'<div class=\"card\"><h3>'+H('Codes','الأكواد')+'</h3>'+(promos.length?'<table><tr><th>'+H('Code','الكود')+'</th><th>'+H('Discount','الخصم')+'</th><th>'+H('Used','الاستخدام')+'</th><th>'+H('Expires','ينتهي')+'</th><th></th></tr>'+promos.map(p=>'<tr><td><b><bdi>'+esc(p.code)+'</bdi></b><br><small>'+esc(p.kind=='promo'?(p.note||''):(p.kind=='referral'?H('Referral reward','مكافأة دعوة'):H('Welcome gift','هدية ترحيب')))+'</small></td><td><bdi>'+(p.type=='percent'?p.value+'%'+(p.maxDiscount?' (max '+p.maxDiscount+')':''):p.value+' EGP')+'</bdi></td><td>'+p.used+(p.maxUses?' / '+p.maxUses:'')+'</td><td>'+esc(p.expiresAt||'-')+'</td><td><button class=\"s\" onclick=\"promoTog(\\''+p.id+'\\','+(!p.active)+')\">'+(p.active?H('Pause','إيقاف'):H('Turn on','تشغيل'))+'</button></td></tr>').join('')+'</table>':'<p class=\"muted\">'+H('No codes yet. Create your first one above.','مفيش أكواد لسه. اعمل أول كود من فوق.')+'</p>')+'</div>';\n  $('#pgo').onclick=async()=>{try{await api('POST','/admin/promos',{code:$('#pc').value,type:$('#pt').value,value:Number($('#pv').value),maxUses:Number($('#pm').value||0),maxDiscount:Number($('#px').value||0),expiresAt:$('#pe').value||null});toast(H('Saved','تم'),false);views.promos()}catch(e){toast(e.message)}};\n};\nwindow.promoTog=async function(id,on){try{await api('PUT','/admin/promos/'+id,{active:on});views.promos()}catch(e){toast(e.message)}};\nviews.broadcast=async function(){\n  const {broadcasts}=await api('GET','/admin/broadcast');\n  $('#app').innerHTML='<div class=\"card\"><h3>'+H('Send a message to everyone','ابعت رسالة للكل')+'</h3><p><select id=\"ba\"><option value=\"customer\">'+H('All customers','كل العملاء')+'</option><option value=\"technician\">'+H('All technicians','كل الفنيين')+'</option><option value=\"all\">'+H('Everyone','الكل')+'</option></select></p><p><textarea id=\"bt\" rows=\"3\" maxlength=\"300\" style=\"width:100%;max-width:520px\" placeholder=\"'+H('Short message, up to 300 characters','رسالة قصيرة لحد 300 حرف')+'\"></textarea></p><p><button id=\"bgo\">'+H('Send','إرسال')+'</button></p><p class=\"muted\">'+H('It appears in the Notifications screen of each person in the app.','بتظهر في شاشة الإشعارات عند كل واحد في التطبيق.')+'</p></div>'\n  +'<div class=\"card\"><h3>'+H('Sent messages','الرسائل المرسلة')+'</h3>'+(broadcasts.length?'<table><tr><th>'+H('Date','التاريخ')+'</th><th>'+H('To','إلى')+'</th><th>'+H('Message','الرسالة')+'</th></tr>'+broadcasts.map(b=>'<tr><td><bdi>'+esc(b.createdAt.replace('T',' ').slice(0,16))+'</bdi></td><td>'+esc({customer:H('Customers','العملاء'),technician:H('Technicians','الفنيين'),all:H('Everyone','الكل')}[b.audience]||b.audience)+' ('+b.count+')</td><td>'+esc(b.text)+'</td></tr>').join('')+'</table>':'<p class=\"muted\">'+H('Nothing sent yet.','لسه محدش اتبعتله.')+'</p>')+'</div>';\n  $('#bgo').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return;const aud=$('#ba').value;if(!(await ask(H('Send message','إرسال الرسالة'),[],H('Send','إرسال'),H('Send this message now? It cannot be taken back.','تبعت الرسالة دلوقتي؟ مش هينفع ترجّعها.'))))return;try{await api('POST','/admin/broadcast',{audience:aud,text:t});toast(H('Saved','تم'),false);views.broadcast()}catch(e){toast(e.message)}};\n};\n/* customers: show the customer ID */\nconst _u=views.users;\nviews.users=async function(){await _u();document.querySelectorAll('#app table').forEach(t=>{const hr=t.querySelector('tr');if(!hr||!/Email/.test(hr.textContent)||hr.querySelector('.idh'))return;const th=document.createElement('th');th.className='idh';th.textContent=H('ID','الكود');hr.insertBefore(th,hr.children[1]);t.querySelectorAll('tr').forEach((tr,i)=>{if(!i)return;const m=/'([0-9a-f]{18})'/.exec(tr.innerHTML);const td=document.createElement('td');if(m){const c=m[1].slice(0,8).toUpperCase();td.innerHTML='<bdi><b>'+c+'</b></bdi> <button class=\"s\" title=\"Copy\" onclick=\"navigator.clipboard&&navigator.clipboard.writeText(\\''+c+'\\');toast(\\''+H('Copied','تم النسخ')+'\\',false)\">'+H('Copy','نسخ')+'</button>';}tr.insertBefore(td,tr.children[1])})})};\n/* requests: pending reschedule requests and preferred technician */\nconst _r=views.requests;\nviews.requests=async function(){await _r();let rs=[];try{rs=(await api('GET','/admin/requests')).requests||[]}catch(e){}\n  document.querySelectorAll('#app table.rq tr').forEach(tr=>{const m=/'([0-9a-f]{18})'/.exec(tr.innerHTML);if(!m)return;const r=rs.find(x=>x.id==m[1]);if(!r)return;const cells=tr.querySelectorAll('td');if(cells.length<5)return;\n    if(r.reschedule&&r.reschedule.status=='pending'){const v=r.reschedule.visit;cells[2].insertAdjacentHTML('beforeend','<div class=\"card\" style=\"margin-top:6px;background:#fff8e6\"><b>'+H('Customer asks to move the visit','العميل عايز يأجل الزيارة')+'</b><br><bdi>'+esc(v.date)+' '+esc(v.time||'')+'</bdi>'+(r.reschedule.reason?'<br><small>'+esc(r.reschedule.reason)+'</small>':'')+'<br><button class=\"s\" onclick=\"rsDecide(\\''+r.id+'\\',\\'approve\\')\">'+H('Approve','موافقة')+'</button> <button class=\"s\" onclick=\"rsDecide(\\''+r.id+'\\',\\'decline\\')\">'+H('Decline','رفض')+'</button></div>')}\n    if(r.preferredName&&!r.technicianName)cells[3].insertAdjacentHTML('beforeend','<small>'+H('Customer prefers','العميل بيفضّل')+': <b>'+esc(r.preferredName)+'</b></small>');\n    if(r.createdByAdmin)cells[0].insertAdjacentHTML('beforeend','<br><small>'+H('Created by company','أنشأته الشركة')+'</small>');\n    if(r.contactAttempts&&r.contactAttempts.count)cells[2].insertAdjacentHTML('beforeend','<div style=\"margin-top:6px\"><span class=\"bd\" style=\"background:#fdeaea;color:#b42318\">'+H('Contact attempt hidden','محاولة تبادل بيانات اتخبّت')+' ×'+r.contactAttempts.count+'</span></div>');\n    if(r.discount)cells[2].insertAdjacentHTML('beforeend','<br><small>'+H('Promo','خصم')+' <bdi>'+esc(r.discount.code)+' -'+esc(r.discount.amount)+'</bdi></small>');\n  })};\nwindow.rsDecide=async function(id,d){let note='';if(d=='decline'){const v=await ask(H('Decline new time','رفض الموعد الجديد'),[{k:'n',label:H('Reason for the customer (optional)','السبب للعميل (اختياري)'),type:'textarea',req:false}],H('Decline','رفض'));if(!v)return;note=v.n||''}try{await api('POST','/admin/requests/'+id+'/reschedule',{decision:d,note});views.requests()}catch(e){toast(e.message)}};\n})();\n");
+// </v5-dash>
 
 // public/reset.html
 var reset_default = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Set your password</title>
