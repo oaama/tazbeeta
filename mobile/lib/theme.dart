@@ -8,7 +8,7 @@ const kInk = Color(0xFF12313A);
 const kMuted = Color(0xFF6B7280);
 const kBorder = Color(0xFFE5E7EB);
 const kDisabledBg = Color(0xFFE6F4F3);
-const kDisabledFg = Color(0xFFC3CAD9);
+const kDisabledFg = Color(0xFF5F6B7A);
 const kError = Color(0xFFE5251B);
 const kOk = Color(0xFF22A745);
 

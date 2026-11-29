@@ -274,7 +274,7 @@ class _ExploreState extends State<ExploreTab> {
                             },
                           ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 12),
                         _SectionHead('Browse all categories',
                             onAll: () => Navigator.push(
                                 context,
@@ -293,13 +293,7 @@ class _ExploreState extends State<ExploreTab> {
                                 list[i] as Map, i, () => open(list[i] as Map)),
                           ),
                         ),
-                        const SizedBox(height: 30),
-                        const Center(
-                            child: Text("Don't see what you are looking for?",
-                                style: TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 13,
-                                    color: kMuted))),
+                        const SizedBox(height: 10),
                         Center(
                             child: TextButton(
                                 onPressed: () => Navigator.push(
@@ -313,6 +307,7 @@ class _ExploreState extends State<ExploreTab> {
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
                                         color: kTeal)))),
+                        const SizedBox(height: 8),
                       ]),
           ),
           const Padding(
