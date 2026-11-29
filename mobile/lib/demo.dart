@@ -730,6 +730,8 @@ class DemoBackend {
     return _ok({'request': q});
   }
 
+  static final Set<String> _favs = {};
+
   static http.Response _ok(Object o, [int code = 200]) =>
       http.Response(jsonEncode(o), code,
           headers: {'content-type': 'application/json'});
@@ -973,8 +975,11 @@ class DemoBackend {
         _msgs.add(m);
         return _ok({'message': m});
       }
-      return _ok(
-          {'messages': _msgs.where((m) => m['requestId'] == id).toList()});
+      return _ok({
+        'messages': _msgs.where((m) => m['requestId'] == id).toList(),
+        'chatOpen': true,
+        'chatDays': 3
+      });
     }
     if (p == '/api/conversations') {
       final out = <Map<String, dynamic>>[];
@@ -990,6 +995,41 @@ class DemoBackend {
       me['available'] = body['available'] == true;
       Api.session.user = me;
       return _ok({'user': me});
+    }
+    if (p == '/api/favorites' && r.method == 'GET')
+      return _ok({'favorites': [for (final id in _favs) {'id': id, 'name': 'Mostafa', 'rating': 4.8, 'jobs': 12}]});
+    final fv = RegExp(r'^/api/favorites/([^/]+)$').firstMatch(p);
+    if (fv != null && r.method == 'POST') {
+      body['on'] == false ? _favs.remove(fv.group(1)) : _favs.add(fv.group(1)!);
+      return _ok({'favTechIds': _favs.toList()});
+    }
+    final rb = RegExp(r'^/api/requests/([^/]+)/rebook$').firstMatch(p);
+    if (rb != null && r.method == 'POST') {
+      final o = _reqs.firstWhere((x) => x['id'] == rb.group(1), orElse: () => <String, dynamic>{});
+      if (o.isEmpty) return _ok({'error': 'Request not found'}, 404);
+      final n = {...o, 'id': 'd${_n++}', 'status': 'pending', 'technicianId': null, 'technicianName': null, 'quote': null, 'payment': null, 'rating': null, 'completedAt': null, 'rebookOf': o['id'], 'createdAt': DateTime.now().toUtc().toIso8601String()};
+      _reqs.insert(0, n);
+      return _ok({'request': n});
+    }
+    final rs = RegExp(r'^/api/requests/([^/]+)/reschedule$').firstMatch(p);
+    if (rs != null && r.method == 'POST') {
+      final o = _reqs.firstWhere((x) => x['id'] == rs.group(1), orElse: () => <String, dynamic>{});
+      if (o.isEmpty) return _ok({'error': 'Request not found'}, 404);
+      o['reschedule'] = {'status': 'pending', 'visit': body['visit'], 'reason': body['reason'] ?? ''};
+      return _ok({'request': o});
+    }
+    if (p == '/api/promos/mine')
+      return _ok({'referralCode': 'TZB-98E092A5', 'invited': 1, 'promos': [{'code': 'R3F9A1C2', 'kind': 'welcome', 'type': 'percent', 'value': 10, 'maxDiscount': 100}]});
+    final pr = RegExp(r'^/api/requests/([^/]+)/promo$').firstMatch(p);
+    if (pr != null && r.method == 'POST') {
+      final o = _reqs.firstWhere((x) => x['id'] == pr.group(1), orElse: () => <String, dynamic>{});
+      if (o.isEmpty || o['quote'] == null) return _ok({'error': 'You can use a code after you get the quote'}, 400);
+      if ('${body['code']}'.trim().toUpperCase() != 'EID20') return _ok({'error': 'This code is not valid'}, 400);
+      final base = (o['quote']['amount'] as num).toDouble();
+      final d = (base * .2).clamp(0, 100).toDouble();
+      o['discount'] = {'code': 'EID20', 'amount': d};
+      o['payable'] = base - d;
+      return _ok({'request': o});
     }
     return _ok({'error': 'Not available in the demo'}, 404);
   }

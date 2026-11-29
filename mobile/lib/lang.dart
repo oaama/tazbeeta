@@ -323,6 +323,7 @@ const _ar = <String, String>{
       'إنشاء الحساب غير متاح لحين تجهيز شروط الخدمة.',
   'Join as a technician': 'انضم كفني',
   'Phone number': 'رقم الموبايل',
+  'Invite code (optional)': 'كود الدعوة (اختياري)',
   'Your specialty': 'تخصصك',
   'Electrical Appliances': 'الأجهزة الكهربائية',
   'Work area (city or district)': 'منطقة الشغل (المدينة أو الحي)',

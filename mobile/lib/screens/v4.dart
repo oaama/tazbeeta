@@ -11,6 +11,7 @@ import '../demo.dart';
 import '../lang.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'v5.dart';
 
 /// Pick the English or Arabic string for the current language.
 String L(String en, String ar) => Lang.ar ? ar : en;
@@ -720,8 +721,12 @@ class _QuoteState extends State<QuoteScreen> {
           infoRow('Service', 'الخدمة', requestTitle(r)),
           infoRow('Scope of work', 'نطاق الشغل', '${q['scope']}'),
           infoRow('Quote version', 'نسخة العرض', '${q['version']}'),
+          if (['quoted', 'approved', 'assigned'].contains(r['status']))
+            PromoBox(request: r, onApplied: (n) => setState(() => r = {...r, ...n})),
           const Divider(height: 24),
-          infoRow('Total to pay', 'الإجمالي المطلوب', money(q), color: kTeal),
+          if (discountOf(r) > 0)
+            infoRow('Promo discount', 'خصم الكود', '-${moneyText(r, discountOf(r))}', color: kOk),
+          infoRow('Total to pay', 'الإجمالي المطلوب', moneyText(r, payableOf(r)), color: kTeal),
           if (parts.isNotEmpty)
             T('Spare parts requested by the technician are reviewed by the company before any extra cost is added.',
                 'قطع الغيار اللي يطلبها الفني بتتراجع من الشركة قبل ما أي تكلفة إضافية تتضاف.',
@@ -988,7 +993,6 @@ class _PayState extends State<PayScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final q = widget.request['quote'] as Map?;
     return Scaffold(
         appBar: AppBar(title: T('Payment', 'الدفع')),
         body: FutureBuilder<Map<String, dynamic>>(
@@ -997,7 +1001,7 @@ class _PayState extends State<PayScreen> {
               if (!s.hasData) return const LoadingView();
               final cash = s.data!['cash'] == true;
               return ListView(padding: const EdgeInsets.all(20), children: [
-                infoRow('Amount due', 'المبلغ المطلوب', money(q), color: kTeal),
+                infoRow('Amount due', 'المبلغ المطلوب', moneyText(widget.request, payableOf(widget.request)), color: kTeal),
                 sectionTitle('Choose how you pay', 'اختار طريقة الدفع'),
                 if (cash)
                   RadioListTile<String>(
@@ -1111,7 +1115,7 @@ class PaymentStatusScreen extends StatelessWidget {
           const SizedBox(height: 22),
           infoRow('Order', 'الطلب', orderId(request['id'])),
           infoRow('Method', 'الطريقة', wallet ? L('InstaPay or wallet', 'إنستاباي أو محفظة') : L('Cash', 'كاش')),
-          infoRow('Amount', 'المبلغ', money(request['quote'] as Map?)),
+          infoRow('Amount', 'المبلغ', moneyText(request, payableOf(request))),
           const SizedBox(height: 18),
           if (st == 'rejected')
             PrimaryButton(L('Pay again', 'ادفع تاني'),
@@ -1136,7 +1140,7 @@ class InvoiceScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final q = request['quote'] as Map?;
     final p = (request['payment'] as Map?) ?? {};
-    final total = ((q?['amount'] ?? 0) as num);
+    final total = q == null ? 0 : payableOf(request);
     final paid = p['status'] == 'paid' ? total : 0;
     final cur = (q?['currency'] ?? 'EGP');
     String m(num n) => '${num2(n)} ${cur == 'EGP' ? L('EGP', 'ج.م') : cur}';
@@ -1156,7 +1160,10 @@ class InvoiceScreen extends StatelessWidget {
                 infoRow('Service', 'الخدمة', requestTitle(request)),
                 infoRow('Customer', 'العميل', '${request['contactName'] ?? Api.session.firstName}'),
                 const Divider(height: 26),
-                infoRow('Service total', 'إجمالي الخدمة', m(total)),
+                infoRow('Service total', 'إجمالي الخدمة', m(((q['amount'] ?? 0) as num))),
+                if (discountOf(request) > 0)
+                  infoRow('Promo discount', 'خصم الكود', '-${m(discountOf(request))}', color: kOk),
+                if (discountOf(request) > 0) infoRow('Total after discount', 'الإجمالي بعد الخصم', m(total)),
                 if (parts.isNotEmpty)
                   for (final x in parts)
                     infoRow('Part: ${x['name']} x${x['qty']}',
@@ -1178,6 +1185,13 @@ class InvoiceScreen extends StatelessWidget {
                     alignment: AlignmentDirectional.centerEnd,
                     child: PayChip(p['status'] as String?)),
                 const SizedBox(height: 20),
+                if ((p['status'] == null || p['status'] == 'rejected') && request['discount'] == null && Api.session.role != 'technician')
+                  PromoBox(
+                      request: request,
+                      onApplied: (n) => Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => InvoiceScreen(request: {...request, ...n})))),
                 if (p['status'] == null || p['status'] == 'rejected')
                   PrimaryButton(L('Pay now', 'ادفع دلوقتي'),
                       onTap: () => Navigator.push(
@@ -1260,6 +1274,20 @@ class HistoryScreen extends StatefulWidget {
 class _HistoryState extends State<HistoryScreen> {
   List? rows;
   String? error;
+  Set<String> favs = {};
+  Future<void> toggleFav(String id) async {
+    final on = !favs.contains(id);
+    setState(() => on ? favs.add(id) : favs.remove(id));
+    try {
+      await Api.setFavorite(id, on);
+    } catch (e) {
+      if (mounted) {
+        setState(() => on ? favs.remove(id) : favs.add(id));
+        toast(context, trErr(e.toString()), trErr(e.toString()), ok: false);
+      }
+    }
+  }
+
   Future<void> load() async {
     setState(() {
       rows = null;
@@ -1267,6 +1295,11 @@ class _HistoryState extends State<HistoryScreen> {
     });
     try {
       final all = await Api.requests();
+      if (Api.session.role == 'customer') {
+        try {
+          favs = (await Api.favorites()).map((x) => '${x['id']}').toSet();
+        } catch (_) {}
+      }
       if (mounted)
         setState(() => rows = all
             .where((r) => ['completed', 'cancelled'].contains(r['status']))
@@ -1341,6 +1374,16 @@ class _HistoryState extends State<HistoryScreen> {
                                               style: const TextStyle(
                                                   color: kTeal,
                                                   fontWeight: FontWeight.w700)),
+                                        if (!tech && r['technicianId'] != null && r['status'] == 'completed')
+                                          Padding(
+                                              padding: const EdgeInsets.only(bottom: 4),
+                                              child: Align(
+                                                  alignment: AlignmentDirectional.centerStart,
+                                                  child: TextButton.icon(
+                                                      onPressed: () => rebookSame(context, r),
+                                                      style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                                                      icon: const Icon(Icons.person_pin_outlined, size: 18),
+                                                      label: T('Same technician again', 'نفس الفني تاني')))),
                                         const SizedBox(height: 8),
                                         Row(children: [
                                           if (!tech)
@@ -1349,6 +1392,10 @@ class _HistoryState extends State<HistoryScreen> {
                                                     reorder(context, r),
                                                 icon: const Icon(Icons.replay, size: 18),
                                                 label: T('Order again', 'اطلب تاني')),
+                                          if (!tech && r['technicianId'] != null && r['status'] == 'completed')
+                                            FavButton(
+                                                on: favs.contains('${r['technicianId']}'),
+                                                onTap: () => toggleFav('${r['technicianId']}')),
                                           const Spacer(),
                                           TextButton(
                                               onPressed: () => Navigator.push(
@@ -1607,7 +1654,9 @@ class _NotificationsState extends State<NotificationsScreen> {
                             return ListTile(
                                 tileColor: unread ? const Color(0xFFF0F8F6) : null,
                                 leading: CircleIcon(
-                                    unread
+                                    n['broadcast'] == true
+                                        ? Icons.campaign_outlined
+                                        : unread
                                         ? Icons.notifications_active
                                         : Icons.notifications_none,
                                     unread ? kAmber : kBrandTeal),

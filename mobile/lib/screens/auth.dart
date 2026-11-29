@@ -23,6 +23,7 @@ class _SignupState extends State<SignupScreen> {
       em = TextEditingController(),
       pw = TextEditingController(),
       ph = TextEditingController(),
+      ref = TextEditingController(),
       area = TextEditingController(),
       years = TextEditingController();
   String specialty = 'ac-maintenance';
@@ -72,6 +73,7 @@ class _SignupState extends State<SignupScreen> {
         'email': em.text.trim(),
         'password': pw.text,
         'phone': ph.text.trim(),
+        'referralCode': ref.text.trim(),
         'role': isTech ? 'technician' : 'customer',
         if (isTech) ...{
           'specialty': specialty,
@@ -141,6 +143,10 @@ class _SignupState extends State<SignupScreen> {
                 AppField('Phone number', ph,
                     keyboard: TextInputType.phone,
                     onChanged: (_) => setState(() {})),
+                if (!isTech) ...[
+                  const SizedBox(height: 8),
+                  AppField('Invite code (optional)', ref),
+                ],
                 if (isTech) ...[
                   const SizedBox(height: 14),
                   const Text('Your specialty',

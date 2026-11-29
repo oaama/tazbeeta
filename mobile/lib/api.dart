@@ -145,6 +145,7 @@ class Api {
       'firstName': b['firstName'],
       'lastName': b['lastName'],
       'phone': b['phone'],
+      if ('${b['referralCode'] ?? ''}'.trim().isNotEmpty) 'referralCode': '${b['referralCode']}'.trim(),
       'verify': true,
     });
     if (j['needsVerification'] == true) return false;
@@ -295,6 +296,19 @@ class Api {
       _call('POST', '/api/devices', {'token': token});
   static Future<List<dynamic>> conversations() async =>
       (await _call('GET', '/api/conversations'))['conversations'] as List;
+  static Future<Map<String, dynamic>> messagesMeta(String id) async =>
+      _call('GET', '/api/requests/$id/messages');
+  static Future<Map<String, dynamic>> rebook(String id, {bool same = false}) async =>
+      (await _call('POST', '/api/requests/$id/rebook', {'sameTechnician': same}))['request'] as Map<String, dynamic>;
+  static Future<void> reschedule(String id, Map visit, String reason) async =>
+      _call('POST', '/api/requests/$id/reschedule', {'visit': visit, 'reason': reason});
+  static Future<List<dynamic>> favorites() async =>
+      (await _call('GET', '/api/favorites'))['favorites'] as List;
+  static Future<void> setFavorite(String techId, bool on) async =>
+      _call('POST', '/api/favorites/$techId', {'on': on});
+  static Future<Map<String, dynamic>> myPromos() async => _call('GET', '/api/promos/mine');
+  static Future<Map<String, dynamic>> applyPromo(String id, String code) async =>
+      (await _call('POST', '/api/requests/$id/promo', {'code': code}))['request'] as Map<String, dynamic>;
   static Future<List<dynamic>> messages(String id) async =>
       (await _call('GET', '/api/requests/$id/messages'))['messages'] as List;
   static Future<void> send(String id, String text) async =>

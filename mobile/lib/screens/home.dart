@@ -15,6 +15,7 @@ import 'prototype.dart';
 import 'workspace.dart';
 import 'details.dart';
 import 'v4.dart';
+import 'v5.dart';
 
 IconData serviceIcon(String slug) => switch (slug) {
       'finishing-renovation' => Icons.format_paint,
@@ -1223,7 +1224,8 @@ class _ProjectsState extends State<ProjectsTab> {
                                         Icons.receipt_long_outlined,
                                         size: 18),
                                     label: const Text('Request details')),
-                                Row(children: [
+                                if (!provider) rescheduleNote(r),
+                                Wrap(alignment: WrapAlignment.spaceBetween, children: [
                                   if (r['technicianId'] != null ||
                                       r['customerId'] == me)
                                     TextButton(
@@ -1233,7 +1235,6 @@ class _ProjectsState extends State<ProjectsTab> {
                                                 builder: (_) =>
                                                     ChatScreen(request: r))),
                                         child: const Text('Chat with team')),
-                                  const Spacer(),
                                   if (provider &&
                                       st == 'assigned' &&
                                       r['technicianId'] == me)
@@ -1262,6 +1263,14 @@ class _ProjectsState extends State<ProjectsTab> {
                                           load();
                                         },
                                         child: const Text('Open task')),
+                                  if (!provider &&
+                                      ['pending', 'inspection', 'quoted', 'approved', 'assigned'].contains(st) &&
+                                      (r['reschedule'] as Map?)?['status'] != 'pending')
+                                    TextButton(
+                                        onPressed: () async {
+                                          if (await askReschedule(context, r)) load();
+                                        },
+                                        child: Text(L('Change time', 'غيّر الميعاد'))),
                                   if (!provider &&
                                       [
                                         'pending',
@@ -1379,7 +1388,8 @@ class ChatScreen extends StatefulWidget {
 class _ChatState extends State<ChatScreen> {
   List<dynamic> msgs = [];
   String? error;
-  bool sending = false, loading = true;
+  bool sending = false, loading = true, chatOpen = true;
+  int chatDays = 3;
   final c = TextEditingController();
   Timer? t;
   @override
@@ -1398,9 +1408,12 @@ class _ChatState extends State<ChatScreen> {
 
   Future<void> load() async {
     try {
-      final r = await Api.messages(widget.request['id']);
+      final meta = await Api.messagesMeta(widget.request['id']);
+      final r = (meta['messages'] as List?) ?? [];
       if (mounted)
         setState(() {
+          chatOpen = meta['chatOpen'] != false;
+          chatDays = (meta['chatDays'] ?? 3) as int;
           msgs = r;
           error = null;
           loading = false;
@@ -1467,7 +1480,9 @@ class _ChatState extends State<ChatScreen> {
               final role = '${m['senderRole'] ?? ''}';
               final who = role == 'admin'
                   ? tr('Tazbeeta team')
-                  : '${m['senderName'] ?? ''}';
+                  : role == 'technician' && Api.session.role == 'customer'
+                      ? '${L('Tazbeeta technician', 'فني تظبيطة')} · ${m['senderName'] ?? ''}'
+                      : '${m['senderName'] ?? ''}';
               return Align(
                 alignment: mine
                     ? AlignmentDirectional.centerEnd
@@ -1503,10 +1518,35 @@ class _ChatState extends State<ChatScreen> {
             },
           ),
         ),
+        if (!chatOpen)
+          SafeArea(
+              child: Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: kDisabledBg, borderRadius: BorderRadius.circular(12)),
+                  child: Text(
+                      L('This chat closed $chatDays days after the job ended. For anything else, contact the Tazbeeta team.',
+                          'المحادثة اتقفلت بعد $chatDays أيام من انتهاء الشغل. لأي حاجة تانية كلّم فريق تظبيطة.'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: kMuted, fontSize: 13))))
+        else
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-            child: Row(children: [
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(children: [
+                    const Icon(Icons.lock_outline, size: 13, color: kMuted),
+                    const SizedBox(width: 5),
+                    Expanded(
+                        child: Text(
+                            L('Phone numbers and contacts are shared through Tazbeeta only.',
+                                'أرقام التليفون وبيانات التواصل بتتشارك عن طريق تظبيطة بس.'),
+                            style: const TextStyle(fontSize: 11.5, color: kMuted)))
+                  ])),
+              Row(children: [
               Expanded(
                   child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1525,7 +1565,7 @@ class _ChatState extends State<ChatScreen> {
                   onPressed: sending ? null : send,
                   style: IconButton.styleFrom(backgroundColor: kTeal),
                   icon: const Icon(Icons.send, color: Colors.white, size: 20)),
-            ]),
+            ])]),
           ),
         ),
       ]),
@@ -1613,6 +1653,9 @@ class MoreTab extends StatelessWidget {
                             height: 1.4))),
               ]),
         ),
+        if (Api.session.role == 'customer')
+          item(Icons.card_giftcard, kTeal, L('Invite friends and codes', 'ادعو صحابك والأكواد'), () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => const InviteScreen()))),
         item(Icons.person_outline, kTeal, 'My profile', () async {
           await Navigator.push(context,
               MaterialPageRoute(builder: (_) => const ProfileScreen()));
