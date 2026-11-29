@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -28,6 +29,92 @@ String money(Map? q) => q == null ? '' : quoteAmount(q);
 
 // ---------------------------------------------------------------- states
 
+/// Icon badge that keeps moving: a soft ring pulses outwards from the circle
+/// and the icon breathes, so a stuck screen (no connection, failed load) reads
+/// as still trying rather than frozen. Respects the system "reduce motion"
+/// setting, where it holds still.
+class PulseBadge extends StatefulWidget {
+  final IconData icon;
+  final Color color;
+  final double size;
+  const PulseBadge(
+      {super.key, required this.icon, required this.color, this.size = 84});
+  @override
+  State<PulseBadge> createState() => _PulseBadgeState();
+}
+
+class _PulseBadgeState extends State<PulseBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  bool _running = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (still && _running) {
+      _c.stop();
+      _c.value = 0;
+      _running = false;
+    } else if (!still && !_running) {
+      _c.repeat();
+      _running = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Widget _ring(double t) => Transform.scale(
+        scale: .95 + .75 * t,
+        child: Container(
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                    color: widget.color
+                        .withValues(alpha: .5 * math.pow(1 - t, 1.3)),
+                    width: 2.5))),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.size;
+    return SizedBox(
+      width: s * 1.8,
+      height: s * 1.8,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, badge) => Stack(
+          alignment: Alignment.center,
+          children: [
+            for (final phase in const [0.0, .5]) _ring((_c.value + phase) % 1.0),
+            Transform.translate(
+              offset: Offset(0, 3 * math.sin(2 * math.pi * _c.value)),
+              child: Transform.scale(
+                scale: 1 + .025 * math.sin(2 * math.pi * _c.value),
+                child: badge,
+              ),
+            ),
+          ],
+        ),
+        child: Container(
+          width: s,
+          height: s,
+          decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: .12), shape: BoxShape.circle),
+          child: Icon(widget.icon, size: s * .48, color: widget.color),
+        ),
+      ),
+    );
+  }
+}
+
 /// One look for every non-content state: loading, empty, error, success, no permission, expired session.
 class StateView extends StatelessWidget {
   final IconData icon;
@@ -35,6 +122,10 @@ class StateView extends StatelessWidget {
   final String title, body;
   final String? action;
   final VoidCallback? onAction;
+
+  /// Slow pulse behind the icon, so a stuck state visibly looks like it is
+  /// still trying (used on the no-connection / error state).
+  final bool animateIcon;
   const StateView(
       {super.key,
       required this.icon,
@@ -42,18 +133,23 @@ class StateView extends StatelessWidget {
       required this.body,
       this.color = kTeal,
       this.action,
-      this.onAction});
+      this.onAction,
+      this.animateIcon = false});
   @override
   Widget build(BuildContext context) => Center(
       child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                    color: color.withValues(alpha: .12), shape: BoxShape.circle),
-                child: Icon(icon, size: 40, color: color)),
+            if (animateIcon)
+              PulseBadge(icon: icon, color: color)
+            else
+              Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                      color: color.withValues(alpha: .12),
+                      shape: BoxShape.circle),
+                  child: Icon(icon, size: 40, color: color)),
             const SizedBox(height: 18),
             Text(title,
                 textAlign: TextAlign.center,
@@ -101,6 +197,7 @@ class ErrorView extends StatelessWidget {
   Widget build(BuildContext context) => StateView(
       icon: Icons.error_outline,
       color: kError,
+      animateIcon: true,
       title: L('Something went wrong', 'حصلت مشكلة'),
       body: message == null
           ? L('Check your connection and try again.',
