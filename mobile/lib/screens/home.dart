@@ -1348,6 +1348,10 @@ class _MessagesState extends State<MessagesTab> {
                                     fontWeight: FontWeight.w600)),
                             subtitle: Text(sampleText(c['last'] as Map, 'text'),
                                 maxLines: 1, overflow: TextOverflow.ellipsis),
+                            trailing: Text(
+                                relTime((c['last'] as Map)['createdAt']),
+                                style: const TextStyle(
+                                    fontSize: 12, color: kMuted)),
                             onTap: () => Navigator.push(
                                     context,
                                     MaterialPageRoute(

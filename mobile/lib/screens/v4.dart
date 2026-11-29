@@ -1053,6 +1053,9 @@ class InvoiceScreen extends StatelessWidget {
                 icon: Icons.receipt_long_outlined)
             : ListView(padding: const EdgeInsets.all(20), children: [
                 infoRow('Invoice for order', 'فاتورة الطلب', orderId(request['id'])),
+                if (request['createdAt'] != null)
+                  infoRow('Order date', 'تاريخ الطلب',
+                      fmtDate(request['createdAt'])),
                 infoRow('Service', 'الخدمة', requestTitle(request)),
                 infoRow('Customer', 'العميل', '${request['contactName'] ?? Api.session.firstName}'),
                 const Divider(height: 26),
@@ -1064,7 +1067,8 @@ class InvoiceScreen extends StatelessWidget {
                         L('Pending company approval', 'بانتظار موافقة الشركة'),
                         color: kAmber),
                 const Divider(height: 26),
-                infoRow('Paid', 'المدفوع', m(paid), color: kOk),
+                infoRow('Paid', 'المدفوع', m(paid),
+                    color: paid > 0 ? kOk : null),
                 infoRow('Remaining', 'المتبقي', m(total - paid),
                     color: total - paid > 0 ? kError : kOk),
                 const Divider(height: 26),

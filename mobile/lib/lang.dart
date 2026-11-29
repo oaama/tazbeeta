@@ -483,6 +483,22 @@ String fmtDate(Object? iso) {
   return '${d.day} $m ${d.year}';
 }
 
+/// Short, friendly time for a list row: now, 5m, 3h, Yesterday, 4d, then a date.
+String relTime(Object? iso) {
+  final s = '${iso ?? ''}'.trim();
+  if (s.isEmpty) return '';
+  final d = DateTime.tryParse(s)?.toLocal();
+  if (d == null) return '';
+  final diff = DateTime.now().difference(d);
+  if (diff.isNegative) return (Lang.ar ? 'دلوقتي' : 'now');
+  if (diff.inMinutes < 1) return (Lang.ar ? 'دلوقتي' : 'now');
+  if (diff.inMinutes < 60) return (Lang.ar ? '${diff.inMinutes} د' : '${diff.inMinutes}m');
+  if (diff.inHours < 24) return (Lang.ar ? '${diff.inHours} س' : '${diff.inHours}h');
+  if (diff.inDays == 1) return (Lang.ar ? 'امبارح' : 'Yesterday');
+  if (diff.inDays < 7) return (Lang.ar ? '${diff.inDays} ي' : '${diff.inDays}d');
+  return fmtDate(iso);
+}
+
 String tr(String s) {
   if (!Lang.ar) return s;
   final d = _ar[s];
