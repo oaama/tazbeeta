@@ -325,7 +325,7 @@ class _RequestDetailState extends State<RequestDetailsScreen> {
               style:
                   const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
-          Text('#${r['id']}'.toUpperCase(),
+          Text(orderId(r['id']),
               style: const TextStyle(color: kMuted, fontSize: 12)),
           const SizedBox(height: 10),
           Chip(label: Text(statusLabel(r['status']))),

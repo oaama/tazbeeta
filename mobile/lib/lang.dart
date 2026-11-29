@@ -470,6 +470,9 @@ const _monthsAr = [
   'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
 ];
 
+/// Order id that keeps its # on the correct side in Arabic.
+String orderId(Object? id) => '\u202D#${'$id'.toUpperCase()}\u202C';
+
 /// Friendly date for anything the API sends as an ISO string: 27 Nov 2026.
 String fmtDate(Object? iso) {
   final s = '${iso ?? ''}'.trim();

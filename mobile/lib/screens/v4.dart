@@ -514,7 +514,7 @@ class RequestConfirmationScreen extends StatelessWidget {
               T('Order number', 'رقم الطلب',
                   style: const TextStyle(color: kMuted, fontSize: 12)),
               const SizedBox(height: 4),
-              Text('#${request['id']}'.toUpperCase(),
+              Text(orderId(request['id']),
                   style: const TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
@@ -1012,7 +1012,7 @@ class PaymentStatusScreen extends StatelessWidget {
                   style: const TextStyle(color: kMuted, height: 1.6),
                   align: TextAlign.center)),
           const SizedBox(height: 22),
-          infoRow('Order', 'الطلب', '#${request['id']}'.toUpperCase()),
+          infoRow('Order', 'الطلب', orderId(request['id'])),
           infoRow('Method', 'الطريقة', wallet ? L('InstaPay or wallet', 'إنستاباي أو محفظة') : L('Cash', 'كاش')),
           infoRow('Amount', 'المبلغ', money(request['quote'] as Map?)),
           const SizedBox(height: 18),
@@ -1052,7 +1052,7 @@ class InvoiceScreen extends StatelessWidget {
                 'الفاتورة بتظهر بعد ما الشركة تبعت عرض السعر.',
                 icon: Icons.receipt_long_outlined)
             : ListView(padding: const EdgeInsets.all(20), children: [
-                infoRow('Invoice for order', 'فاتورة الطلب', '#${request['id']}'.toUpperCase()),
+                infoRow('Invoice for order', 'فاتورة الطلب', orderId(request['id'])),
                 infoRow('Service', 'الخدمة', requestTitle(request)),
                 infoRow('Customer', 'العميل', '${request['contactName'] ?? Api.session.firstName}'),
                 const Divider(height: 26),
@@ -1227,7 +1227,7 @@ class _HistoryState extends State<HistoryScreen> {
                                                   fontWeight: FontWeight.w700))
                                         ]),
                                         const SizedBox(height: 4),
-                                        Text('#${r['id']}'.toUpperCase(),
+                                        Text(orderId(r['id']),
                                             style: const TextStyle(
                                                 color: kMuted, fontSize: 12)),
                                         if ('${r['technicianName'] ?? ''}'.isNotEmpty)
@@ -1660,7 +1660,7 @@ class _TaskState extends State<TaskDetailsScreen> {
         body: ListView(padding: const EdgeInsets.all(20), children: [
           Text(requestTitle(r),
               style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-          Text('#${r['id']}'.toUpperCase(),
+          Text(orderId(r['id']),
               style: const TextStyle(color: kMuted, fontSize: 12)),
           sectionTitle('Customer', 'العميل'),
           infoRow('Name', 'الاسم', '${r['customerName'] ?? r['contactName'] ?? ''}'),
@@ -1837,7 +1837,7 @@ class _EarningsState extends State<EarningsScreen> {
                               margin: const EdgeInsets.only(bottom: 8),
                               child: ListTile(
                                   title: Text(requestTitle(r)),
-                                  subtitle: Text('#${r['id']}'.toUpperCase()),
+                                  subtitle: Text(orderId(r['id'])),
                                   trailing: Column(
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       crossAxisAlignment: CrossAxisAlignment.end,
