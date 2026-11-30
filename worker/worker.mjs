@@ -197,9 +197,10 @@ var require_lib = __commonJS({
       for (let i = 0; i < h.length; i++) d |= h.charCodeAt(i) ^ (c.hash.charCodeAt(i) || 0);
       return d === 0;
     }
-    async function makeResetToken(uid) {
+    async function makeResetToken(uid, ttlSec) {
       const c = await get("creds", uid);
-      return signJwt({ sub: uid, aud: "reset", pv: c ? c.hash.slice(0, 10) : "none", exp: Math.floor(Date.now() / 1e3) + 7 * 86400 });
+      const ttl = ttlSec > 0 ? ttlSec : 7 * 86400;
+      return signJwt({ sub: uid, aud: "reset", pv: c ? c.hash.slice(0, 10) : "none", exp: Math.floor(Date.now() / 1e3) + ttl });
     }
     async function verifyResetToken(t) {
       const c = await verifyJwt(t, "reset");
@@ -344,7 +345,7 @@ var require_handler = __commonJS({
     async function gmailSend(to, subject, text, html) {
       const e = vEnv();
       if (!e.GMAIL_CLIENT_ID || !e.GMAIL_CLIENT_SECRET || !e.GMAIL_REFRESH_TOKEN) throw new HttpError(503, "Email is not configured");
-      const tr = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: e.GMAIL_CLIENT_ID, client_secret: e.GMAIL_CLIENT_SECRET, refresh_token: e.GMAIL_REFRESH_TOKEN, grant_type: "refresh_token" }) });
+      const tr = await fetch((e.GMAIL_OAUTH_BASE || "https://oauth2.googleapis.com") + "/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: e.GMAIL_CLIENT_ID, client_secret: e.GMAIL_CLIENT_SECRET, refresh_token: e.GMAIL_REFRESH_TOKEN, grant_type: "refresh_token" }) });
       const tj = await tr.json().catch(() => ({}));
       if (!tj.access_token) throw new HttpError(502, "Could not send the email. Try again.");
       const b64 = (str) => btoa(String.fromCharCode(...new TextEncoder().encode(str)));
@@ -353,7 +354,7 @@ var require_handler = __commonJS({
       const from = e.GMAIL_FROM || "Tazbeeta";
       const raw = ["From: =?UTF-8?B?" + b64(from) + "?= <" + (e.GMAIL_SENDER || "") + ">", "To: " + to, "Subject: =?UTF-8?B?" + b64(subject) + "?=", "MIME-Version: 1.0", "Content-Type: multipart/alternative; boundary=" + bnd, "", "--" + bnd, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64w(text), "--" + bnd, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64w(html), "--" + bnd + "--", ""].join("\r\n");
       const rawU = btoa(String.fromCharCode(...new TextEncoder().encode(raw))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      const gr = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", headers: { authorization: "Bearer " + tj.access_token, "content-type": "application/json" }, body: JSON.stringify({ raw: rawU }) });
+      const gr = await fetch((e.GMAIL_API_BASE || "https://gmail.googleapis.com") + "/gmail/v1/users/me/messages/send", { method: "POST", headers: { authorization: "Bearer " + tj.access_token, "content-type": "application/json" }, body: JSON.stringify({ raw: rawU }) });
       if (!gr.ok) throw new HttpError(502, "Could not send the email. Try again.");
     }
     var codeHash = async (uid, code) => {
@@ -445,15 +446,64 @@ var require_handler = __commonJS({
       await L2.clearFailures(email);
       return { token: await L2.signToken(u), user: L2.publicUser(u) };
     });
+    var resetEmail = (name, link) => {
+      const nm = String(name || "").trim().slice(0, 60);
+      const clean = (s) => String(s).replace(/[<>&]/g, "");
+      const hiEn = nm ? "Hi " + nm + "," : "Hi,";
+      const hiAr = nm ? "أهلا " + nm + "،" : "أهلا،";
+      const text = [
+        "Tazbeeta | تظبيطه",
+        "",
+        hiEn,
+        "Someone asked to set a new password for your Tazbeeta account.",
+        "Open this link to choose a new one:",
+        link,
+        "The link works for 2 hours and only once. If you did not ask for it, ignore this email and your password stays the same.",
+        "",
+        hiAr,
+        "في حد طلب يعيّن كلمة مرور جديدة لحسابك في تظبيطه.",
+        "افتح الرابط ده واختار كلمة مرور جديدة:",
+        link,
+        "الرابط شغال ساعتين وبس. لو مطلبتهوش، تجاهل الرسالة وكلمة المرور بتاعتك هتفضل زي ما هي.",
+        "",
+        "Tazbeeta"
+      ].join("\n");
+      const btn = (color, label) => '<p><a href="' + link + '" style="display:inline-block;background:' + color + ';color:#fff;text-decoration:none;padding:12px 20px;border-radius:12px;font-weight:600">' + label + "</a></p>";
+      const html = '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;color:#222">'
+        + '<h2 style="margin:0 0 16px">Tazbeeta</h2>'
+        + "<p>" + clean(hiEn) + "</p>"
+        + "<p>Someone asked to set a new password for your Tazbeeta account.</p>"
+        + btn("#1f6bf2", "Set a new password")
+        + '<p style="font-size:13px;color:#555">The link works for 2 hours and only once. If you did not ask for it, ignore this email and your password stays the same.</p>'
+        + '<hr style="border:0;border-top:1px solid #eee;margin:20px 0">'
+        + '<div dir="rtl" style="color:#444"><p>' + clean(hiAr) + "</p>"
+        + "<p>في حد طلب يعيّن كلمة مرور جديدة لحسابك في تظبيطه.</p>"
+        + btn("#0f766e", "تعيين كلمة مرور جديدة")
+        + '<p style="font-size:13px;color:#555">الرابط شغال ساعتين وبس. لو مطلبتهوش، تجاهل الرسالة وكلمة المرور بتاعتك هتفضل زي ما هي.</p></div>'
+        + "</div>";
+      return { subject: "تعيين كلمة مرور جديدة | Set a new Tazbeeta password", text, html };
+    };
     route("POST", "/api/auth/forgot", async ({ body }) => {
       const email = String(body.email || "").trim().toLowerCase();
       if (!EMAIL.test(email) || email.length > 120) throw bad("Enter a valid email");
       if (await L2.throttled("fg:" + email)) return { ok: true };
       await L2.recordFailure("fg:" + email);
       const u = (await L2.all("users")).find((x) => x.email === email && x.role !== "admin");
+      let emailed = false, emailError = "";
+      if (u) {
+        try {
+          const link = siteUrl() + "/reset?token=" + await L2.makeResetToken(u.id, 2 * 3600);
+          const mail = resetEmail(u.firstName || "", link);
+          await gmailSend(u.email, mail.subject, mail.text, mail.html);
+          emailed = true;
+        } catch (err) {
+          emailError = err && err.message ? String(err.message).slice(0, 120) : "Email failed";
+        }
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const open = (await L2.all("resets")).find((r) => r.email === email && !r.done);
-      if (open) await L2.put("resets", { ...open, lastAt: (/* @__PURE__ */ new Date()).toISOString(), count: (open.count || 1) + 1 });
-      else await L2.put("resets", { id: L2.id(), email, userId: u ? u.id : null, phone: u ? u.phone || "" : "", done: false, createdAt: (/* @__PURE__ */ new Date()).toISOString(), lastAt: (/* @__PURE__ */ new Date()).toISOString(), count: 1 });
+      if (open) await L2.put("resets", { ...open, lastAt: nowIso, count: (open.count || 1) + 1, emailed: emailed || !!open.emailed, emailError: emailed ? "" : emailError });
+      else await L2.put("resets", { id: L2.id(), email, userId: u ? u.id : null, phone: u ? u.phone || "" : "", done: false, createdAt: nowIso, lastAt: nowIso, count: 1, emailed, emailError });
       return { ok: true };
     });
     route("GET", "/api/admin/reset-requests", async ({ req }) => {
@@ -1929,7 +1979,7 @@ const total=s.requests||0,seg=[['pending','#f5a524'],['assigned','#0F8B8D'],['in
 $('#app').innerHTML=\`<div class="stats">\${cards.map(c=>\`<div class="card stat">\${ic(c[2])}<span>\${c[0]}</span><b>\${c[1]}</b></div>\`).join('')}</div>
 <div class="card"><h3>Requests by status</h3>\${total?\`<div class="bar">\${seg.filter(x=>bS[x[0]]).map(x=>\`<i style="width:\${bS[x[0]]*100/total}%;background:\${x[1]}" title="\${lblS(x[0])}: \${bS[x[0]]}"></i>\`).join('')}</div><p class="mut">\${seg.filter(x=>bS[x[0]]).map(x=>\`<span class="dot" style="background:\${x[1]}"></span>\${x[0]}: \${bS[x[0]]}\`).join(' &nbsp; ')}</p>\`:'<p class="mut">No requests yet.</p>'}</div>
 <div class="card"><h3>Latest requests</h3>\${rq.length?\`<table><tr><th>Service</th><th>Status</th><th>Created</th></tr>\${rq.slice(0,5).map(r=>\`<tr><td>\${esc(sn(r))}</td><td>\${esc(r.status)}</td><td>\${esc((r.createdAt||'').slice(0,10))}</td></tr>\`).join('')}</table>\`:'<p class="mut">No requests yet. New customer requests will appear here.</p>'}</div>\`},
-async users(){const result=await api('GET','/admin/users');const users=result.users.filter(u=>u.role==='customer');const rr=(await api('GET','/admin/reset-requests')).requests;$('#app').innerHTML=(rr.length?\`<div class="card"><h3>\${L('Password reset requests','\u0637\u0644\u0628\u0627\u062A \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631')} (\${rr.length})</h3><table>\${rr.map(r=>\`<tr><td>\${esc(r.email)}\${r.count>1?\` <small>\xD7\${r.count}</small>\`:''}<br><small>\${esc((r.lastAt||'').replace('T',' ').slice(0,16))}</small></td><td>\${r.userId?\`<button class="s" onclick="resetLink('\${r.userId}')">\${L('Create link','\u0639\u0645\u0644 \u0631\u0627\u0628\u0637')}</button>\`:\`<span class="mut">\${L('No account with this email','\u0645\u0641\u064A\u0634 \u062D\u0633\u0627\u0628 \u0628\u0627\u0644\u0628\u0631\u064A\u062F \u062F\u0647')}</span>\`} <button class="s" onclick="resetDone('\${r.id}')">\${L('Done','\u062A\u0645')}</button></td></tr>\`).join('')}</table></div>\`:'')+\`<div class="card"><table\${users.length?'':' style="display:none"'}><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th></th></tr>\${users.map(u=>\`<tr><td>\${esc(u.firstName+' '+u.lastName)}</td><td>\${esc(u.email)}<br><small>\${esc((u.addresses||[]).map(a=>a.label+': '+a.line).join(' / '))}</small></td><td>\${u.role}</td><td>\${u.createdAt.slice(0,10)}</td><td>\${u.role=='admin'?'':\`<button class="s" onclick="blk('\${u.id}',\${!u.blocked})">\${u.blocked?'Unblock':'Block'}</button> <button class="s" onclick="resetLink('\${u.id}')">Reset link</button> <button class="s" onclick="delUser('\${u.id}')">Delete</button>\`}</td></tr>\`).join('')}</table>\${users.length?'':emptyState('customers')}</div>\`},
+async users(){const result=await api('GET','/admin/users');const users=result.users.filter(u=>u.role==='customer');const rr=(await api('GET','/admin/reset-requests')).requests;$('#app').innerHTML=(rr.length?\`<div class="card"><h3>\${L('Password reset requests','\u0637\u0644\u0628\u0627\u062A \u062A\u063A\u064A\u064A\u0631 \u0643\u0644\u0645\u0629 \u0627\u0644\u0645\u0631\u0648\u0631')} (\${rr.length})</h3><table>\${rr.map(r=>\`<tr><td>\${esc(r.email)}\${r.count>1?\` <small>\xD7\${r.count}</small>\`:''}<br><small>\${esc((r.lastAt||'').replace('T',' ').slice(0,16))}</small>\${r.emailed?\`<br><small style="color:#16a34a">\${L('Email sent automatically','\u0627\u062A\u0628\u0639\u062A \u0627\u0644\u0625\u064A\u0645\u064A\u0644 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B')}</small>\`:r.emailError?\`<br><small style="color:#e5484d">\${esc(r.emailError)}</small>\`:''}</td><td>\${r.userId?\`<button class="s" onclick="resetLink('\${r.userId}')">\${L('Create link','\u0639\u0645\u0644 \u0631\u0627\u0628\u0637')}</button>\`:\`<span class="mut">\${L('No account with this email','\u0645\u0641\u064A\u0634 \u062D\u0633\u0627\u0628 \u0628\u0627\u0644\u0628\u0631\u064A\u062F \u062F\u0647')}</span>\`} <button class="s" onclick="resetDone('\${r.id}')">\${L('Done','\u062A\u0645')}</button></td></tr>\`).join('')}</table></div>\`:'')+\`<div class="card"><table\${users.length?'':' style="display:none"'}><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th></th></tr>\${users.map(u=>\`<tr><td>\${esc(u.firstName+' '+u.lastName)}</td><td>\${esc(u.email)}<br><small>\${esc((u.addresses||[]).map(a=>a.label+': '+a.line).join(' / '))}</small></td><td>\${u.role}</td><td>\${u.createdAt.slice(0,10)}</td><td>\${u.role=='admin'?'':\`<button class="s" onclick="blk('\${u.id}',\${!u.blocked})">\${u.blocked?'Unblock':'Block'}</button> <button class="s" onclick="resetLink('\${u.id}')">Reset link</button> <button class="s" onclick="delUser('\${u.id}')">Delete</button>\`}</td></tr>\`).join('')}</table>\${users.length?'':emptyState('customers')}</div>\`},
 async requests(){const result=await api('GET','/admin/requests');const requests=result.requests.filter(r=>(requestStatus==='all'||r.status===requestStatus)&&JSON.stringify(r).toLowerCase().includes(requestQuery.toLowerCase()));$('#app').innerHTML=\`<div id="linkbox"></div><div class="card"><p><input id="rqquery" placeholder="Search requests" value="\${esc(requestQuery)}"> <select id="rqstatus">\${['all','pending','inspection','quoted','approved','assigned','in_progress','completed','cancelled'].map(s=>\`<option \${s===requestStatus?'selected':''} value="\${s}">\${s}</option>\`).join('')}</select> <button onclick="filterRequests()">Search</button></p><table class="rq"><tr><th>Service</th><th>Description / address</th><th>Status</th><th>Technician</th><th>Created</th><th></th></tr>\${requests.map(r=>\`<tr><td data-l="Service">\${esc(sn(r))}\${r.custom?\`<p><b>Custom service</b>: \${esc(r.customTitle)}</p><small>\${r.classifiedAt?'Classified':'Needs classification'}</small>\`:''}</td><td data-l="Description / address">\${esc(r.description)}<br><small>\${esc(r.contactName||'')} \${esc(r.contactPhone||'')} \${esc(r.contactEmail||'')}</small><br><small>\${esc(r.address)}\${r.location?' (has GPS)':''}</small>\${r.visit?\`<br><b>Preferred visit:</b> <bdi>\${esc(r.visit.date)} \${esc(r.visit.time||'')}</bdi>\`:''}</td><td data-l="Status">\${r.status}\${r.inspection?\`<p>\${esc(r.inspection.note)}</p>\`:''}\${r.quote?\`<p><bdi>\${esc(r.quote.amount)} \${esc(r.quote.currency)}</bdi> \xB7 \${esc(r.quote.scope)}</p>\`:''}</td><td data-l="Technician">\${esc(r.technicianName||'')}</td><td data-l="Created">\${r.createdAt.slice(0,10)}</td><td data-l="">\${r.custom&&['pending','inspection'].includes(r.status)?\`<button class="s" onclick="classifyNeed('\${r.id}')">Classify service</button>\`:''}\${['pending','inspection'].includes(r.status)?\`<button class="s" onclick="recordInspection('\${r.id}')">Inspection</button>\`:''}\${['inspection','quoted'].includes(r.status)&&(!r.custom||r.classifiedAt)?\`<button class="s" onclick="companyQuote('\${r.id}')">Quote</button>\`:''}\${['approved','assigned'].includes(r.status)?\`<button class="s" onclick="suggest('\${r.id}')">Assign</button> \`:''}\${['assigned','in_progress'].includes(r.status)?\`<button class="s" onclick="completeReq('\${r.id}')">Done</button>\`:''}\${['completed','cancelled'].includes(r.status)?'':\`<button class="s" onclick="cancelReq('\${r.id}')">Cancel</button>\`}</td></tr>\`).join('')}</table></div><div id="sug"></div>\`},
 async technicians(){const {users}=await api('GET','/admin/users');const t=users.filter(u=>u.role=='technician');const {services}=await api('GET','/services');$('#app').innerHTML=\`<div id="linkbox"></div><div class="card"><h4>Add technician</h4><input id="fn" placeholder="First name"> <input id="ln" placeholder="Last name"> <input id="em" placeholder="Email"><p>Services: \${services.map(s=>\`<label><input type="checkbox" class="sk" value="\${esc(s.id)}"> \${esc(s.name)}</label>\`).join(' ')}</p><button onclick="addTech()">Create and get setup link</button><p><small>No password is created. You get a one-time link to give the technician, who chooses their own password.</small></p></div><div class="card"><table><tr><th>Name</th><th>Email</th><th>Services</th><th>Available</th><th>Location</th><th></th></tr>\${t.map(u=>\`<tr><td>\${esc(u.firstName+' '+u.lastName)}</td><td>\${esc(u.email)}</td><td>\${esc((u.skills||[]).join(', ')||'none set')}</td><td><button class="s" onclick="avail('\${u.id}',\${!u.available})">\${u.available?'Available':'Unavailable'}</button></td><td>\${u.location?esc(new Date(u.location.at).toLocaleString()):'never shared'}</td><td><button class="s" onclick="editSkills('\${u.id}')">Services</button> <button class="s" onclick="blk('\${u.id}',\${!u.blocked})">\${u.blocked?'Unblock':'Block'}</button> <button class="s" onclick="resetLink('\${u.id}')">Reset link</button></td></tr>\`).join('')}</table></div>\`},
 async services(){const {services}=await api('GET','/admin/services');window.serviceRows=services;$('#app').innerHTML=\`<div class="card"><table><tr><th>Name</th><th>Arabic</th><th>Popular</th><th>Starting from (EGP)</th></tr>\${services.map(s=>\`<tr><td>\${esc(s.name)}</td><td>\${esc(s.nameAr)}</td><td>\${s.popular?'yes':''}</td><td>\${s.startingPrice||'-'}</td><td>\${s.active?'Active':'Disabled'} <button class="s" onclick="editSvc('\${s.id}')">Edit</button></td></tr>\`).join('')}</table></div><div class="card"><h4>Add / update service</h4><input id="sid" placeholder="Service id (English)"> <input id="sn" placeholder="Name"> <input id="sa" placeholder="Arabic name"> <input id="sprice" type="number" min="0" placeholder="Starting price EGP"> <label><input type="checkbox" id="sp"> popular</label> <label><input type="checkbox" id="sactive" checked> Active</label> <button onclick="addSvc()">Save</button></div>\`}};

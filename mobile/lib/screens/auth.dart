@@ -408,7 +408,7 @@ class _ForgotState extends State<ForgotScreen> {
       final sent = await Api.forgot(em.text.trim());
       setState(() {
         done = sent
-            ? 'Your request was sent to the company. They will send you a link to set a new password.'
+            ? 'If this email has an account, a link to set a new password is on its way. Check your inbox and the spam folder.'
             : 'Password reset by email is not available yet, so no email was sent. Please contact support to reset your password.';
         busy = false;
       });
