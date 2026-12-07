@@ -40,7 +40,7 @@ android {
             val keyProps = rootProject.file("key.properties")
             if (keyProps.exists()) {
                 props.load(FileInputStream(keyProps))
-                storeFile = file(props.getProperty("storeFile"))
+                storeFile = rootProject.file(props.getProperty("storeFile"))
                 storePassword = props.getProperty("storePassword")
                 keyAlias = props.getProperty("keyAlias")
                 keyPassword = props.getProperty("keyPassword")
