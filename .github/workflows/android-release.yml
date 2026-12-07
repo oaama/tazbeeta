@@ -39,7 +39,7 @@ jobs:
 
       - name: Dependencies
         working-directory: mobile
-        run: shorebird pub get
+        run: flutter pub get
 
       - name: Build and publish the Shorebird release APK
         working-directory: mobile
@@ -91,7 +91,7 @@ jobs:
 
       - name: Dependencies
         working-directory: mobile
-        run: shorebird pub get
+        run: flutter pub get
 
       - name: Dry-run a patch against the published release
         working-directory: mobile
