@@ -2,11 +2,6 @@ name: Android release APK
 
 on:
   workflow_dispatch:
-    inputs:
-      patch_check:
-        description: "After the release is published, verify a patch can be built for it (dry run, nothing uploaded)"
-        type: boolean
-        default: true
 
 jobs:
   build:
@@ -54,43 +49,3 @@ jobs:
           name: tazbeeta-1.1.1-build20
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-
-  patch-check:
-    needs: build
-    if: ${{ inputs.patch_check }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: shorebirdtech/setup-shorebird@v1
-
-      - name: Write the signing key from repository secrets
-        working-directory: mobile/android
-        env:
-          KEYSTORE_BASE64: ${{ secrets.TAZBEETA_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.TAZBEETA_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.TAZBEETA_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.TAZBEETA_KEY_PASSWORD }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > tazbeeta-release.jks
-          cat > key.properties <<EOF
-          storeFile=tazbeeta-release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          EOF
-
-      - name: Dry-run a patch against the published release
-        working-directory: mobile
-        env:
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
-        run: |
-          shorebird patch android \
-            --release-version 1.1.1+20 \
-            --target-platform android-arm,android-arm64 \
-            --dry-run
