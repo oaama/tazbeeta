@@ -28,10 +28,10 @@ void main() {
       'description': 'Fix the leaking tap please',
       'address': '12 Test street',
       'contactPhone': '01000000000',
-      'visit': {'date': '2026-12-01', 'slot': 'morning'}
+      'visit': {'date': '2026-12-01', 'time': '11:00'}
     });
     var r = (await Api.requests()).first as Map;
-    expect(r['visit']['slot'], 'morning');
+    expect(r['visit']['time'], '11:00');
     final id = r['id'] as String;
     // cancel needs a reason
     await expectFail(Api.action(id, {'action': 'cancel', 'reason': ''}), 400);

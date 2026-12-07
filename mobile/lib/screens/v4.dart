@@ -215,23 +215,22 @@ Future<Map<String, dynamic>> payInfo() async {
 
 // ---------------------------------------------------------------- customer: visit + location
 
-const visitSlots = {
-  'morning': ['Morning 9 to 12', 'صباحًا 9 إلى 12'],
-  'afternoon': ['Afternoon 12 to 4', 'ظهرًا 12 إلى 4'],
-  'evening': ['Evening 4 to 8', 'مساءً 4 إلى 8'],
-};
 const _dayEn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _dayAr = ['الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
 
-String visitText(Map? v) {
-  if (v == null) return L('To be agreed with the company', 'هيتحدد مع الشركة');
+String visitDay(Map v) {
   final d = DateTime.parse(v['date']);
-  final slot = visitSlots[v['slot']];
-  return '${L(_dayEn[d.weekday - 1], _dayAr[d.weekday - 1])} ${d.day}/${d.month}'
-      '${slot == null ? '' : '  ·  ${L(slot[0], slot[1])}'}';
+  return '${L(_dayEn[d.weekday - 1], _dayAr[d.weekday - 1])} ${d.day}/${d.month}';
 }
 
-/// Booking Appointment: preferred day and time window. The company confirms the real time.
+String visitText(Map? v) {
+  if (v == null) return L('To be agreed with the company', 'هيتحدد مع الشركة');
+  final time = '${v['time'] ?? ''}';
+  return time.isEmpty ? visitDay(v) : '${visitDay(v)}  ·  $time';
+}
+
+/// Booking Appointment: the customer picks any day and any time. Availability is
+/// checked when the request is sent; the company confirms the exact time.
 class VisitPicker extends StatelessWidget {
   final Map? value;
   final ValueChanged<Map> onChanged;
@@ -240,62 +239,76 @@ class VisitPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final now = today ?? DateTime.now();
-    final days = [for (var i = 1; i <= 7; i++) DateTime(now.year, now.month, now.day + i)];
-    String key(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    final first = DateTime(now.year, now.month, now.day);
+    final last = first.add(const Duration(days: 90));
+    String key(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
     final sel = value?['date'];
+    final time = value?['time'];
+    Widget field(String en, String ar, String? shown, IconData icon, VoidCallback? onTap) =>
+        Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: onTap,
+                child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: kBorder),
+                        borderRadius: BorderRadius.circular(12)),
+                    child: Row(children: [
+                      Icon(icon, size: 18, color: kMuted),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(L(en, ar),
+                                style: const TextStyle(fontSize: 11, color: kMuted)),
+                            const SizedBox(height: 2),
+                            Text(shown ?? L('Not set', 'مش متحدد'),
+                                style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: shown == null ? kMuted : kInk))
+                          ]))
+                    ]))));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       T('Preferred visit day', 'اليوم المناسب للزيارة',
           style: const TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      SizedBox(
-          height: 90,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final d in days)
-              Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => onChanged(
-                          {'date': key(d), 'slot': value?['slot'] ?? 'morning'}),
-                      child: Container(
-                          width: 64,
-                          decoration: BoxDecoration(
-                              color: sel == key(d) ? kTeal : Colors.white,
-                              border: Border.all(
-                                  color: sel == key(d) ? kTeal : kBorder),
-                              borderRadius: BorderRadius.circular(12)),
-                          child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(L(_dayEn[d.weekday - 1], _dayAr[d.weekday - 1]),
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: sel == key(d)
-                                            ? Colors.white
-                                            : kMuted)),
-                                const SizedBox(height: 4),
-                                Text(quoteAmount({'amount': d.day.toDouble(), 'currency': ''}).trim(),
-                                    style: TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w700,
-                                        color: sel == key(d)
-                                            ? Colors.white
-                                            : kInk))
-                              ]))))
-          ])),
-      const SizedBox(height: 10),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final e in visitSlots.entries)
-          ChoiceChip(
-              label: Text(L(e.value[0], e.value[1])),
-              selected: value?['slot'] == e.key,
-              onSelected: sel == null
-                  ? null
-                  : (_) => onChanged({'date': sel, 'slot': e.key}))
-      ]),
-      const SizedBox(height: 6),
-      T('The company confirms the exact time with you before the visit.',
-          'الشركة بتأكد معاك الميعاد بالظبط قبل الزيارة.',
+      field(
+          'Day',
+          'اليوم',
+          sel == null ? null : visitDay({'date': sel}),
+          Icons.calendar_today_outlined, () async {
+        final d = await showDatePicker(
+            context: context,
+            initialDate: sel == null ? first : DateTime.parse('$sel'),
+            firstDate: first,
+            lastDate: last);
+        if (d != null)
+          onChanged({'date': key(d), if (time != null) 'time': time});
+      }),
+      field('Time', 'الساعة', time == null ? null : '$time', Icons.schedule_rounded,
+          () async {
+        final t = await showTimePicker(
+            context: context,
+            initialTime: time == null
+                ? TimeOfDay.now()
+                : TimeOfDay(
+                    hour: int.parse('$time'.split(':')[0]),
+                    minute: int.parse('$time'.split(':')[1])));
+        if (t != null)
+          onChanged({
+            'date': sel ?? key(first),
+            'time':
+                '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}'
+          });
+      }),
+      T('Pick any day and any time. Availability is checked when you send the request, and the company confirms the exact time with you.',
+          'اختار أي يوم وأي ساعة. التوفر بيتراجع وقت إرسال الطلب، والشركة بتأكد معاك الميعاد بالظبط.',
           style: const TextStyle(fontSize: 12, color: kMuted))
     ]);
   }

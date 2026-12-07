@@ -81,7 +81,7 @@ void main() {
       final cr = DemoBackend.allRequests
           .firstWhere((x) => x['customerId'] == Api.session.user!['id']);
       cr['quote'] ??= {'amount': 650, 'version': 1, 'note': 'Labour and parts'};
-      cr['visit'] = {'date': '2026-12-05', 'slot': 'morning'};
+      cr['visit'] = {'date': '2026-12-05', 'time': '11:00'};
       cr['status'] = 'quoted';
       await open(RequestConfirmationScreen(request: cr), 'request_confirmation');
       await open(LocationPickerScreen(initial: '12 Nile St, Maadi'), 'location_picker');
